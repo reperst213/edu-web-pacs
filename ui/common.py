@@ -31,6 +31,14 @@ def show_actor(actor: Actor) -> None:
     st.sidebar.caption(f"{ROLE_LABELS[actor.role]} · {actor.email or actor.uid}")
 
 
+def logout_button() -> None:
+    """사이드바 로그아웃 버튼 (firebase 모드). auth. 세션 키를 모두 지우고 P0로 돌아간다."""
+    if st.sidebar.button("로그아웃"):
+        from services import auth
+        auth.sign_out()
+        st.rerun()
+
+
 def show_error(e: Exception) -> None:
     if isinstance(e, AppError):
         st.error(e.message)
