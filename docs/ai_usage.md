@@ -5,4 +5,6 @@
 | 날짜 | 팀원 | PR | 도구 | 사용 범위 | 직접 수정·검증한 것 |
 | --- | --- | --- | --- | --- | --- |
 | 11/27 | 팀원 1 | (뼈대 커밋) | Claude | 폴더 구조, 인터페이스 스텁, 템플릿, 설정 파일 초안 | 계획서 18장과 대조, pytest 통과 확인 |
+| 11/29 | 팀원 2 | #18 (memory_repo) | Claude | MemoryRepository·테스트 코드 초안, 예외 설계 안내 | 함수별 동작 설명 확인, 로컬에서 uv run pytest 41 passed |
+| 11/28 | 팀원 1 | #7 | Claude Code | audit.log()·configure() 구현, 임시 저장소 테스트 초안 | 계획서 18장 인터페이스와 대조, pytest 38 통과 확인 |
 | 11/28 | 팀원 1 | #11 | Claude Code | services/auth 구현, 단위 테스트 초안 | 계획서 15장 R3 방식과 대조, 실제 Firebase 없이 pytest 58 통과 확인 |
