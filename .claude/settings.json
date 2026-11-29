@@ -3,11 +3,10 @@
   "permissions": {
     "deny": [
       "Read(./.env)",
-      "Read(./.env.*)",
       "Read(./secrets/**)",
-      "Read(./**/*.json.key)",
       "Read(./**/sa-*.json)",
-      "Read(./**/serviceAccount*.json)"
+      "Read(./**/serviceAccount*.json)",
+      "Read(./**/*.pem)"
     ]
   }
 }

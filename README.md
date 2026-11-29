@@ -62,6 +62,7 @@
 | `DEPLOY` | `0` / `1` | JCloud에서는 1 (local 모드로 시작되지 않음) |
 
 `.env`, `secrets/`, 데이터 파일은 **절대 커밋하지 않습니다** (`.gitignore`에 있음).
+AI 도구 설정(`.claude/settings.json`, `.codex/config.toml`)의 읽기 차단은 실수 방지용이며, 스크립트가 파일을 직접 여는 경우는 막지 못합니다. 키와 `.env` 내용은 AI에 붙여 넣지 않습니다.
 
 ## 폴더 구조
 
