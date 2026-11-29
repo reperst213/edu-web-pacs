@@ -76,7 +76,11 @@ def _post(url: str, **kwargs) -> dict:
     except requests.RequestException as e:
         logger.warning("Firebase Auth 연결 실패: %s", e)
         raise AppError("로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도하세요.") from None
-    body = resp.json() if resp.content else {}
+    try:
+        body = resp.json() if resp.content else {}
+    except ValueError:  # 점검 중 502 HTML 응답 등 JSON이 아닌 응답
+        logger.warning("Firebase Auth 응답이 JSON이 아님: HTTP %s", resp.status_code)
+        raise AppError("로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도하세요.") from None
     if resp.status_code != 200:
         raise _to_error(body)
     return body
