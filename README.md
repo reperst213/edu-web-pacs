@@ -154,13 +154,43 @@ chmod 700 /srv/dermapacs/secrets
 git clone https://github.com/reperst213/edu-web-pacs.git /srv/dermapacs/app
 cd /srv/dermapacs/app && uv sync && uv run pytest -q
 # 서버 키를 /srv/dermapacs/secrets/sa-server.json 에 두고 chmod 600 (내 Mac에서 scp로 올림)
-cp .env.example .env && chmod 600 .env
-# .env: APP_MODE=firebase, DEPLOY=1, DATA_DIR=/srv/dermapacs/data,
-#       GOOGLE_APPLICATION_CREDENTIALS=/srv/dermapacs/secrets/sa-server.json, FIREBASE_WEB_API_KEY=...
-# deploy/dermapacs.service 의 CHANGE_ME_USER 를 서버 계정 이름으로 바꾼 뒤
-sudo cp deploy/dermapacs.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now dermapacs
 ```
+
+### 서버 `.env`
+
+`/srv/dermapacs/app/.env`에 아래 항목을 둡니다. 비밀값(API 키)은 README에 적지 않고 팀장에게 1:1로 받습니다.
+
+```bash
+cp .env.example .env && chmod 600 .env
+```
+
+```ini
+APP_MODE=firebase
+DEPLOY=1
+GOOGLE_APPLICATION_CREDENTIALS=/srv/dermapacs/secrets/sa-server.json
+DATA_DIR=/srv/dermapacs/data
+# 팀장에게 1:1로 받은 값을 = 뒤에 붙여 씁니다
+FIREBASE_WEB_API_KEY=
+```
+
+- systemd가 이 파일을 그대로 읽으므로(`EnvironmentFile`) 줄 끝에 `#` 주석을 붙이지 않고, 주석은 따로 한 줄로 씁니다.
+- `DEPLOY=1`이면 `APP_MODE=local`로는 시작되지 않습니다.
+
+### systemd 등록 (한 번만)
+
+`deploy/dermapacs.service`는 계정 `ubuntu`, 앱 경로 `/srv/dermapacs/app` 기준이라 고치지 않고 복사합니다.
+
+```bash
+which uv                                   # /home/ubuntu/.local/bin/uv 가 아니면 서비스 파일의 ExecStart 경로를 맞춤
+sudo cp deploy/dermapacs.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now dermapacs      # 지금 시작 + 재부팅 후 자동 시작
+sudo systemctl status dermapacs            # active (running) 확인
+curl -sf http://localhost:8080/_stcore/health && echo OK   # 서버 안에서 응답 확인
+```
+
+밖에서 http://s.jedutools.io:50076 이 열리는지 보고, `sudo reboot` 뒤에도 자동으로 다시 뜨는지 한 번 확인합니다 (FR-17 완료 조건).
+서비스 파일을 고쳤으면 `sudo cp …` 와 `sudo systemctl daemon-reload` 를 다시 하고 `sudo systemctl restart dermapacs` 합니다.
 
 ### 새 버전 올리기
 
