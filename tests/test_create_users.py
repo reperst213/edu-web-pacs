@@ -80,6 +80,14 @@ def test_rerun_is_safe_and_keeps_password_and_created_at():
     assert db.docs[uid]["created_at"] == first_created
 
 
+def test_rerun_keeps_active_false():
+    fa, db = TempAuth(), TempDb()
+    uid, _ = cu.ensure_user(fa, db, "r@x.test", "검토자 2", "reviewer", "pw")
+    db.docs[uid]["active"] = False  # 비활성 시험용으로 꺼 둠
+    cu.ensure_user(fa, db, "r@x.test", "검토자 2", "reviewer", "pw")
+    assert db.docs[uid]["active"] is False
+
+
 def test_existing_account_without_doc_gets_doc():
     fa, db = TempAuth(), TempDb()
     fa.create_user("a@x.test", "pw", "관리자 1")
