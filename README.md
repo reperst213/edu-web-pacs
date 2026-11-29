@@ -77,7 +77,6 @@ chmod 600 ~/.config/edu-web-pacs/sa-이름.json
 
 그리고 `.env`의 `GOOGLE_APPLICATION_CREDENTIALS`에 그 **전체 경로**를 적습니다 (`~`는 쓰지 않음).
 `secrets/` 폴더는 쓰지 않지만, 실수로 넣어도 Git(`.gitignore`)과 AI 도구(`.claude/settings.json`, `.codex/config.toml`)가 막도록 규칙은 남겨 둡니다.
-키와 `.env` 내용은 어떤 AI 채팅에도 붙여 넣지 않습니다.
 
 ## 폴더 구조
 
