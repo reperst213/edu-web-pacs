@@ -60,13 +60,14 @@ def build_thumbs(src: Path, ids: list[str], out: Path, force: bool = False) -> d
         if not dcm.exists():
             result["missing"].append(image_id)
             continue
+        tmp = dst.with_suffix(".jpg.tmp")
         try:
             rgb, _ = _read_dicom(dcm.read_bytes())
-            tmp = dst.with_suffix(".jpg.tmp")
             make_thumbnail(rgb).save(tmp, "JPEG", quality=THUMB_QUALITY, optimize=True)
             tmp.replace(dst)  # 다 쓴 뒤에 이름을 바꿔, 중간에 끊겨도 반쪽 파일이 남지 않게
             result["made"].append(image_id)
         except Exception as e:  # 한 장이 깨져도 나머지는 계속
+            tmp.unlink(missing_ok=True)
             result["failed"].append(f"{image_id} ({e})")
         if i % 100 == 0:
             print(f"  {i}/{len(ids)}")
