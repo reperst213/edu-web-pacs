@@ -280,13 +280,6 @@ def test_get_report_unknown_case(env):
         reports.get_report(ADMIN, "MC-9999")
 
 
-# ── finalize는 아직 ─────────────────────────────────────
-
-def test_finalize_waits_for_transition():
-    with pytest.raises(NotImplementedError, match="transition"):
-        reports.finalize(REV, "MC-0001")
-
-
 def test_requires_configure():
     reports.configure(None)
     with pytest.raises(RuntimeError):

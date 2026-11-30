@@ -1,7 +1,8 @@
 """요약 리포트 (FR-12). 담당: 팀원 1 (11/29 #34에서 팀원 2 → 팀원 1로 재배정).
 
-지금(#34 1단계): save_draft, get_report.
-finalize()는 팀원 4의 review.transition()이 T4(검토 중 → 완료)를 처리할 때만 호출한다 (스텁 유지).
+- save_draft, get_report (#34 1단계, PR #57)
+- finalize(tx, ...), reopen(tx, ...) (#64): review.transition()의 T4·T6 트랜잭션 안에서만 부른다.
+  리포트 확정·잠금·이전 판 보존 규칙을 이 파일 한 곳에 둔다. 저장소 읽기·쓰기만 하고 audit.log()는 부르지 않는다.
 
 규칙 (계획서 2장·4장·6.1·18.2·18.3):
 - 권한: 작성·수정 = "note.write"(배정된 검토자 + 검토 중), 조회 = "case.read". 맨 먼저 require().
@@ -11,6 +12,7 @@ finalize()는 팀원 4의 review.transition()이 T4(검토 중 → 완료)를 �
 - 저장 데이터에 "_id"를 넣지 않고 필드 이름에 점(.)을 쓰지 않는다 (#51 prepare_data 규칙).
 """
 import logging
+import uuid
 from datetime import datetime, timezone
 
 from repositories.base import Repository
@@ -117,8 +119,47 @@ def save_draft(actor: Actor, case_id: str, findings: str,
         logger.exception("감사 로그 기록 실패 (note.write allow, reports/%s)", case_id)
 
 
-def finalize(actor: Actor, case_id: str) -> None:
-    raise NotImplementedError("팀원 4의 review.transition() T4 안에서만 호출 · #34 다음 단계")
+def revisions_col(case_id: str) -> str:
+    return f"{COLLECTION}/{case_id}/revisions"
+
+
+def finalize(tx: Repository, actor: Actor, case_id: str, *, at: datetime | None = None) -> int:
+    """T4(검토 중 → 완료) 트랜잭션 안에서 리포트를 확정(잠금)한다. 반환: 리포트의 새 version.
+
+    - tx: review.transition()이 넘기는 트랜잭션에 묶인 저장소. 이 함수는 tx 읽기·쓰기만 한다.
+    - 소견이 비었으면(리포트가 없어도) ValidationError → 예외가 트랜잭션 밖으로 나가 전이 전체가 취소된다.
+    - at: 전이 시각. transition()이 케이스·events와 같은 시각을 넘긴다 (없으면 지금).
+    - Firestore 트랜잭션은 읽기를 먼저 해야 하므로, 이 함수를 트랜잭션의 다른 쓰기보다 먼저 부른다.
+    - audit.log()는 부르지 않는다 (fn이 다시 실행될 수 있음). 기록은 transition()이 트랜잭션 밖에서.
+    """
+    report = tx.get(COLLECTION, case_id)
+    if not report or not str(report.get("findings") or "").strip():
+        raise ValidationError("리포트 소견을 작성해야 완료할 수 있습니다.")
+    version = int(report.get("version") or 0) + 1
+    tx.update(COLLECTION, case_id, {"finalized_by": actor.uid,
+                                    "finalized_at": at or datetime.now(timezone.utc),
+                                    "version": version})
+    return version
+
+
+def reopen(tx: Repository, actor: Actor, case_id: str, *, reason: str = "",
+           at: datetime | None = None) -> str | None:
+    """T6(완료 → 검토 중) 트랜잭션 안에서 확정된 판을 revisions에 보존하고 잠금을 푼다.
+
+    반환: 만든 revision 문서 ID. 리포트가 없거나 확정되지 않았으면 아무것도 안 하고 None.
+    - revision = 그때 리포트 전체 + archived_at·archived_by·reason (reason은 T6 사유)
+    - finalize()와 같이 tx 읽기·쓰기만, 다른 쓰기보다 먼저 부르고, audit.log()는 부르지 않는다.
+    """
+    report = tx.get(COLLECTION, case_id)
+    if report is None or report.get("finalized_at") is None:
+        return None
+    now = at or datetime.now(timezone.utc)
+    snapshot = {k: v for k, v in report.items() if k != "_id"}  # prepare_data 규칙: "_id" 빼고 저장
+    revision_id = uuid.uuid4().hex
+    tx.create(revisions_col(case_id), revision_id,
+              {**snapshot, "archived_at": now, "archived_by": actor.uid, "reason": reason})
+    tx.update(COLLECTION, case_id, {"finalized_by": None, "finalized_at": None})
+    return revision_id
 
 
 def get_report(actor: Actor, case_id: str) -> dict:
