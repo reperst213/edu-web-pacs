@@ -1,34 +1,15 @@
-"""services.audit 테스트. 간단한 임시 저장소로 기록 내용을 확인한다."""
+"""services.audit 테스트. 메모리 저장소(MemoryRepository)로 기록 내용을 확인한다."""
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from repositories.base import Repository
+from repositories.memory_repo import MemoryRepository
 from services import audit
 from services.types import Actor
 
 
-class TempRepo(Repository):
-    def __init__(self):
-        self.docs: dict[str, dict[str, dict]] = {}
-
-    def get(self, col, id):
-        return self.docs.get(col, {}).get(id)
-
-    def create(self, col, id, data):
-        bucket = self.docs.setdefault(col, {})
-        if id in bucket:
-            raise KeyError(id)
-        bucket[id] = dict(data)
-
-    def update(self, col, id, data):
-        self.docs[col][id].update(data)
-
-    def query(self, col, where=None, order_by=None, limit=None, start_after=None):
-        return list(self.docs.get(col, {}).values())
-
-    def run_transaction(self, fn):
-        return fn(self)
+# PR #9 tests/test_permissions.py 가 아직 TempRepo 이름으로 가져다 쓴다. #9 병합 뒤 지운다.
+TempRepo = MemoryRepository
 
 
 ADMIN = Actor(uid="u-admin", role="admin")
@@ -36,7 +17,7 @@ ADMIN = Actor(uid="u-admin", role="admin")
 
 @pytest.fixture
 def repo():
-    r = TempRepo()
+    r = MemoryRepository()
     audit.configure(r)
     yield r
     audit.configure(None)

@@ -1,11 +1,11 @@
 # JCloud systemd 서비스 (계획서 20.5). 담당: 팀원 1.
-# CHANGE_ME_USER 를 JCloud 계정 이름으로 바꾼 뒤:
+# 고치지 않고 그대로 복사해 쓴다 (계정 ubuntu, 앱 /srv/dermapacs/app). 등록 순서는 README "JCloud 배포".
 #   sudo cp deploy/dermapacs.service /etc/systemd/system/
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now dermapacs
 #   sudo systemctl status dermapacs     # 상태 확인
 #   journalctl -u dermapacs -f          # 로그 보기
-# 외부 주소: http://113.198.66.75:10xxx (xxx = 인스턴스 번호)
+# 외부 주소: http://s.jedutools.io:50076 (서버 안 8080)
 
 [Unit]
 Description=DermaPACS-Edu (Streamlit)
@@ -13,10 +13,12 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=CHANGE_ME_USER
+User=ubuntu
 WorkingDirectory=/srv/dermapacs/app
+# .env 는 앱 폴더 안(chmod 600), 키 파일은 앱 폴더 밖 /srv/dermapacs/secrets/
 EnvironmentFile=/srv/dermapacs/app/.env
-ExecStart=/home/CHANGE_ME_USER/.local/bin/uv run streamlit run app.py --server.port 8080 --server.address 0.0.0.0
+# uv 위치가 다르면 서버에서 `which uv` 로 확인해 이 줄만 바꾼다
+ExecStart=/home/ubuntu/.local/bin/uv run streamlit run app.py --server.port 8080 --server.address 0.0.0.0 --server.headless true
 Restart=always
 RestartSec=5
 
