@@ -6,4 +6,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 11/27 | 팀원 1 | (뼈대 커밋) | Claude | 폴더 구조, 인터페이스 스텁, 템플릿, 설정 파일 초안 | 계획서 18장과 대조, pytest 통과 확인 |
 | 11/29 | 팀원 2 | #18 (memory_repo) | Claude | MemoryRepository·테스트 코드 초안, 예외 설계 안내 | 함수별 동작 설명 확인, 로컬에서 uv run pytest 41 passed |
+| 11/28 | 팀원 1 | #7 | Claude Code | audit.log()·configure() 구현, 임시 저장소 테스트 초안 | 계획서 18장 인터페이스와 대조, pytest 38 통과 확인 |
+| 11/28 | 팀원 1 | #11 | Claude Code | services/auth 구현, 단위 테스트 초안 | 계획서 15장 R3 방식과 대조, 실제 Firebase 없이 pytest 58 통과 확인 |
+| 11/28 | 팀원 1 | #13 | Claude Code | create_users.py 구현, 단위 테스트 초안 | 비밀번호가 출력·코드에 남지 않는지 확인, --dry-run 실행, pytest 37 통과 |
 | 11/28 | 팀원 1 | #15 | Claude Code | README 서비스 URL·JCloud 접속·배포 순서 초안 | 서버 경로·포트를 작업 문맥과 대조, 비밀값 미포함 확인 |
