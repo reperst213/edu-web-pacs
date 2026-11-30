@@ -1,4 +1,5 @@
 """review.transition() 테스트 (계획서 4장). 담당: 팀원 4. 메모리 저장소로 확인한다."""
+import copy
 import itertools
 from datetime import datetime, timedelta, timezone
 
@@ -247,3 +248,54 @@ def test_allowed_targets(repo):
     assert set(review.allowed_targets(REV, case)) == {Status.NEEDS_REWORK, Status.DONE}
     assert review.allowed_targets(REV2, case) == []
     assert review.allowed_targets(ADMIN, {**case, "status": "DONE"}) == [Status.IN_REVIEW]
+
+# ── 트랜잭션 안에서는 저장소만 (#62 리뷰) ──
+
+class TxRepo(MemoryRepository):
+    """트랜잭션 중인지 표시하고, retry=True면 Firestore처럼 fn을 한 번 버리고 다시 실행한다."""
+
+    def __init__(self):
+        super().__init__()
+        self.in_tx = False
+        self.retry = False
+
+    def run_transaction(self, fn):
+        self.in_tx = True
+        try:
+            if self.retry:  # 첫 실행은 충돌로 버려진 것처럼: 복사본에 돌리고 결과를 버림
+                scratch = MemoryRepository()
+                scratch._data = copy.deepcopy(self._data)
+                fn(scratch)
+            return super().run_transaction(fn)
+        finally:
+            self.in_tx = False
+
+
+@pytest.fixture
+def tx_repo(monkeypatch):
+    r = TxRepo()
+    logs = []
+
+    def fake_log(actor, action, target, result, reason=""):
+        assert not r.in_tx, "트랜잭션 안에서 audit.log()를 불렀습니다"
+        logs.append((action, result))
+    monkeypatch.setattr(audit, "log", fake_log)
+    review.configure(r)
+    r.create("users", REV.uid, {"role": "reviewer", "active": True})
+    r.logs = logs
+    yield r
+    review.configure(None)
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_audit_only_outside_transaction(tx_repo, retry):
+    tx_repo.retry = retry
+    make_case(tx_repo)
+    v = review.transition(ADMIN, CASE, Status.ASSIGNED, 1, assignee_uid=REV.uid)   # allow
+    v = review.transition(REV, CASE, Status.IN_REVIEW, v)                           # allow
+    with pytest.raises(ConcurrentUpdate):
+        review.transition(REV, CASE, Status.NEEDS_REWORK, v - 1, "사유")              # deny
+    with pytest.raises(InvalidTransition):
+        review.transition(REV, CASE, Status.RECEIVED, v)                            # deny
+    assert [r for _, r in tx_repo.logs] == ["allow", "allow", "deny", "deny"]
+    assert len(events(tx_repo)) == 2  # 다시 실행돼도 이벤트는 한 번만
