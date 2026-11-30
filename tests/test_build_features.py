@@ -52,3 +52,17 @@ def test_build_thumbs(tmp_path):
     # 다시 돌리면 이미 있는 것은 건너뛰고, --force면 다시 만든다
     assert build_thumbs(src, ["ISIC_A"], out)["skipped"] == ["ISIC_A"]
     assert build_thumbs(src, ["ISIC_A"], out, force=True)["made"] == ["ISIC_A"]
+
+
+def test_failed_save_leaves_no_tmp(tmp_path, monkeypatch):
+    src, out = tmp_path / "src", tmp_path / "thumbs"
+    src.mkdir()
+    (src / "ISIC_A.dcm").write_bytes(make_dicom(np.zeros((20, 30, 3), dtype=np.uint8), "RGB"))
+
+    class Broken:
+        def save(self, path, *a, **k):
+            open(path, "wb").write(b"half")  # 반쯤 쓰다가
+            raise OSError("disk full")       # 실패
+    monkeypatch.setattr("scripts.build_features.make_thumbnail", lambda rgb: Broken())
+    r = build_thumbs(src, ["ISIC_A"], out)
+    assert len(r["failed"]) == 1 and list(out.iterdir()) == []
