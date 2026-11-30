@@ -53,7 +53,7 @@ def _case_table(cases: list[dict], key: str) -> None:
     rows = [{"케이스": c.get("case_id") or c["_id"], "상태": status_label(c.get("status")),
              "부위": c.get("body_site") or "부위 미상", "등록일": fmt_time(c.get("registered_at")),
              "영상": c.get("image_count", "-")} for c in cases]
-    event = st.dataframe(rows, hide_index=True, use_container_width=True,
+    event = st.dataframe(rows, hide_index=True, width="stretch",
                          on_select="rerun", selection_mode="single-row", key=key)
     picked = event.selection.rows if event and event.selection else []
     if picked:
@@ -112,4 +112,4 @@ def event_history(actor: Actor, case_id: str) -> None:
         "실행자": e.get("actor_uid", ""), "담당자 변경": (
             f"{e.get('from_assignee') or '-'} → {e.get('to_assignee')}" if e.get("to_assignee") else ""),
         "사유": e.get("reason", ""),
-    } for e in events], hide_index=True, use_container_width=True)
+    } for e in events], hide_index=True, width="stretch")
