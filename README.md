@@ -15,7 +15,7 @@
 | --- | --- | --- | --- |
 | 팀원 1 | 조은보 (팀장) | 플랫폼 · 권한 · 배포 | [reperst213](https://github.com/reperst213) |
 | 팀원 2 | 장수희 | 데이터 · 케이스 · 기록 | [couldbe3](https://github.com/couldbe3) |
-| 팀원 3 | 조서린 | 뷰어 · 영상처리 | |
+| 팀원 3 | 조서린 | 뷰어 · 영상처리 | [seorin-cho](https://github.com/seorin-cho) | 
 | 팀원 4 | 장민성 | 검토 흐름 · 특화 기능 | |
 
 자기 행의 GitHub 칸은 각자 PR로 채웁니다 (아래 "처음 할 일" 6번).
