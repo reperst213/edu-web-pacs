@@ -9,6 +9,7 @@ from repositories.memory_repo import MemoryRepository
 from services import audit, bootstrap, review
 from services.errors import NotFound, PermissionDenied
 from services.types import Actor, Status
+from ui import review_panels
 
 ADMIN = Actor(uid="u-admin", role="admin")
 REG = Actor(uid="u-reg", role="registrar")
@@ -83,6 +84,13 @@ def test_list_events_in_order_and_permission(repo):
 
 # ── 화면 (Streamlit AppTest) ──
 
+STATUS_BUTTONS = set(review_panels.BUTTONS.values())
+
+
+def status_buttons(at):
+    return sorted(b.label for b in at.button if b.label in STATUS_BUTTONS)  # 메모 패널 버튼은 빼고
+
+
 def page(path, actor, **query):
     at = AppTest.from_file(str(ROOT / path), default_timeout=10)
     at.session_state["auth.actor"] = actor
@@ -103,19 +111,19 @@ def test_p4_shows_only_allowed_button_and_changes_status(repo):
     add(repo, "MC-0001", Status.ASSIGNED)
     at = page("pages/p4_case_detail.py", REV, case_id="MC-0001")
     assert not at.exception and not at.error
-    labels = [b.label for b in at.button]
-    assert labels == ["검토 시작"]
-    at.button[0].click().run()
+    assert status_buttons(at) == ["검토 시작"]
+    [start] = [b for b in at.button if b.label == "검토 시작"]
+    start.click().run()
     assert repo.get("cases", "MC-0001")["status"] == "IN_REVIEW"
     assert "검토 중" in at.success[0].value
-    assert sorted(b.label for b in at.button) == ["검토 완료", "보완 요청"]
+    assert status_buttons(at) == ["검토 완료", "보완 요청"]
 
 
 def test_p4_other_reviewer_denied(repo):
     add(repo, "MC-0001", Status.ASSIGNED)
     at = page("pages/p4_case_detail.py", REV2, case_id="MC-0001")
     assert at.error and "배정된 검토자" in at.error[0].value
-    assert not at.button
+    assert status_buttons(at) == []
 
 
 def test_p4_reason_required_shows_error(repo):
