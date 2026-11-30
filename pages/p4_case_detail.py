@@ -1,4 +1,4 @@
-"""P4 케이스 상세 (계획서 9장). 담당: 팀원 4 · 12/5 (메모 패널은 팀원 2의 ui/notes_panel.py).
+"""P4 케이스 상세 (계획서 9장). 담당: 팀원 4 · 12/5 (메모 패널은 팀원 1의 ui/notes_panel.py, #43).
 
 주소 ?case_id=MC-0001 로 케이스를 받는다 (P1·P2에서 ui.review_panels.open_case()로 이동).
 """
@@ -52,10 +52,10 @@ event_history(actor, case_id)
 st.subheader("영상")
 st.caption("준비 중 · 영상 썸네일 (images 서비스, 팀원 2)")
 
-st.subheader("메모")
 try:
-    from ui.notes_panel import notes_panel  # 팀원 2
+    from ui.notes_panel import notes_panel  # 팀원 1 (#43)
 except ImportError:
-    st.caption("준비 중 · 메모 패널 (팀원 2의 ui/notes_panel.py)")
+    st.subheader("메모")
+    st.caption("준비 중 · 메모 패널 (#43)")
 else:
-    notes_panel(actor, case_id)
+    notes_panel(actor, case_id, case_status=case["status"])  # "메모" 제목은 패널이 그린다
