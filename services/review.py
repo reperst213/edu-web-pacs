@@ -1,4 +1,4 @@
-"""검토 상태 전이·작업 목록 (FR-09, FR-10). 담당: 팀원 4 · 기한 12/4~12/5.
+"""검토 상태 전이·작업 목록·이벤트 이력 (FR-09, FR-10). 담당: 팀원 4 · 기한 12/4~12/5.
 
 케이스 상태를 바꾸는 경로는 이 함수 하나다 (계획서 4장, 18.3).
 저장소 트랜잭션 안에서 권한·현재 상태·version·전이 조건을 확인하고, 상태와 events를 함께 쓴다.
@@ -97,15 +97,14 @@ def transition(actor: Actor, case_id: str, to: Status, expected_version: int,
 
     assignee_uid: T1(배정)·T7(재배정)에서만 쓰는 새 검토자 uid.
     """
-    if _repo is None:
-        raise RuntimeError("review.configure(repo)를 먼저 호출해야 합니다.")
+    repo = _need_repo()
     reason = (reason or "").strip()
 
     def run(tx: Repository) -> tuple[int, Transition]:
         return _transition_in_tx(tx, actor, case_id, to, expected_version, reason, assignee_uid)
 
     try:
-        new_version, t = _repo.run_transaction(run)
+        new_version, t = repo.run_transaction(run)
     except _Rejected as r:
         _audit(actor, r.action, case_id, "deny", r.error.message)
         raise r.error from None
@@ -219,6 +218,56 @@ def _audit(actor: Actor, action: str, target: str, result: str, reason: str) -> 
         logger.exception("감사 로그 기록 실패: %s %s %s", actor.uid, action, target)
 
 
+TODO_STATUSES = (Status.ASSIGNED, Status.IN_REVIEW, Status.NEEDS_REWORK)
+
+
 def worklist(actor: Actor) -> dict:
-    """반환: {"todo": [...], "done": [...]}."""
-    raise NotImplementedError("팀원 4 · 12/5")
+    """반환: {"todo": [...], "done": [...]} (FR-10, P1).
+
+    - 검토자: 나에게 배정된 케이스. todo = 배정·검토 중·보완 요청, done = 완료
+    - 등록 담당자: 내가 등록한 케이스. todo = 완료 전 전부, done = 완료
+    - 관리자: 전체 케이스. 같은 기준
+    목록은 where로 먼저 거르고 케이스마다 require()를 부르지 않는다
+    (케이스마다 부르면 deny 감사 로그가 쌓인다, #9 리뷰). 열 때는 P4가 case.read를 확인한다.
+    todo는 오래된 순(registered_at), done은 최근 순(updated_at).
+    """
+    repo = _need_repo()
+    if actor.role == "reviewer":
+        cases = repo.query(CASES, where=[("assignee_uid", "==", actor.uid)])
+    elif actor.role == "registrar":
+        cases = repo.query(CASES, where=[("registered_by", "==", actor.uid)])
+    else:
+        cases = repo.query(CASES)
+    if actor.role == "reviewer":
+        todo = [c for c in cases if c.get("status") in {s.value for s in TODO_STATUSES}]
+    else:
+        todo = [c for c in cases if c.get("status") != Status.DONE.value]
+    done = [c for c in cases if c.get("status") == Status.DONE.value]
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    todo.sort(key=lambda c: (c.get("registered_at") or oldest, c.get("case_id") or c["_id"]))
+    done.sort(key=lambda c: c.get("updated_at") or oldest, reverse=True)
+    return {"todo": todo, "done": done}
+
+
+def load_case(actor: Actor, case_id: str) -> dict:
+    """P4용 케이스 문서 (case.read 확인). 팀원 2의 cases.get_case()가 생기기 전까지 P4가 쓴다."""
+    case = _need_repo().get(CASES, case_id)
+    if case is None:
+        raise NotFound(f"케이스 {case_id}를 찾을 수 없습니다.")
+    case.setdefault("case_id", case_id)
+    permissions.require(actor, "case.read", case)
+    return case
+
+
+def list_events(actor: Actor, case_id: str) -> list[dict]:
+    """케이스 상태·배정 변경 이력 (P4). 오래된 순. 볼 권한이 없으면 PermissionDenied."""
+    repo = _need_repo()
+    load_case(actor, case_id)
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    return sorted(repo.query(events_col(case_id)), key=lambda e: e.get("at") or oldest)
+
+
+def _need_repo() -> Repository:
+    if _repo is None:
+        raise RuntimeError("review.configure(repo)를 먼저 호출해야 합니다.")
+    return _repo
