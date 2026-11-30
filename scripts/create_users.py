@@ -6,7 +6,7 @@ Firebase Auth 계정과 Firestore users/{uid} 문서(role)를 함께 만든다.
     uv run python scripts/create_users.py               # 비밀번호를 입력받아 생성
 
 - 비밀번호는 실행할 때 입력받는다. 코드·README·출력에 남기지 않는다.
-- 다시 실행해도 안전하다: 이미 있는 계정은 비밀번호를 건드리지 않고 users 문서만 맞춘다.
+- 다시 실행해도 안전하다: 이미 있는 계정은 비밀번호와 active를 건드리지 않고 users 문서만 맞춘다.
 - 문서 쓰기가 실패하면 방금 만든 Auth 계정을 지운다 (반쪽 계정 방지).
 - 키: .env의 GOOGLE_APPLICATION_CREDENTIALS (저장소 밖 전체 경로).
 """
@@ -46,9 +46,10 @@ def ensure_user(fb_auth, db, email: str, display_name: str, role: str,
         created = True
 
     ref = db.collection("users").document(uid)
-    doc = {"email": email, "display_name": display_name, "role": role, "active": True}
+    doc = {"email": email, "display_name": display_name, "role": role}
     try:
-        if created or not ref.get().exists:
+        if created or not ref.get().exists:  # 새 문서일 때만 켜 둔다. 기존 active는 건드리지 않는다
+            doc["active"] = True
             doc["created_at"] = datetime.now(timezone.utc)
         ref.set(doc, merge=True)
     except Exception:

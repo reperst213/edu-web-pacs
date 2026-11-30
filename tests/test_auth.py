@@ -132,6 +132,17 @@ def test_sign_in_network_error(env):
         auth.sign_in("a@test.kr", "pw")
 
 
+class HtmlResp(Resp):
+    def json(self):
+        raise ValueError("Expecting value")  # requests의 JSONDecodeError도 ValueError
+
+
+def test_sign_in_non_json_response(env):
+    env.responses.append(HtmlResp(502, {}))
+    with pytest.raises(AppError, match="연결할 수 없습니다"):
+        auth.sign_in("a@test.kr", "pw")
+
+
 def test_missing_api_key(env, monkeypatch):
     monkeypatch.delenv("FIREBASE_WEB_API_KEY")
     with pytest.raises(RuntimeError):
