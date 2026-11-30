@@ -7,6 +7,7 @@ import streamlit as st
 from services import review
 from services.errors import AppError
 from ui.common import require_actor, show_error
+from ui.notes_panel import notes_panel  # 팀원 1 (#43)
 from ui.review_panels import event_history, fmt_time, status_buttons, status_label
 
 actor = require_actor()
@@ -52,10 +53,4 @@ event_history(actor, case_id)
 st.subheader("영상")
 st.caption("준비 중 · 영상 썸네일 (images 서비스, 팀원 2)")
 
-try:
-    from ui.notes_panel import notes_panel  # 팀원 1 (#43)
-except ImportError:
-    st.subheader("메모")
-    st.caption("준비 중 · 메모 패널 (#43)")
-else:
-    notes_panel(actor, case_id, case_status=case["status"])  # "메모" 제목은 패널이 그린다
+notes_panel(actor, case_id, case_status=case["status"])  # "메모" 제목은 패널이 그린다
