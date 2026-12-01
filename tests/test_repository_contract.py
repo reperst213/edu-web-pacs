@@ -132,3 +132,16 @@ def test_transaction_rolls_back_on_error(repo):
     with pytest.raises(RuntimeError):
         repo.run_transaction(fail)
     assert repo.get("counters", "cases") == {"next_number": 7}  # 바뀌지 않음
+
+
+def test_transaction_duplicate_create_raises(repo):
+    """케이스 번호 발급이 쓰는 경로: 트랜잭션 안 중복 create → AlreadyExists, 값 그대로 (#53 리뷰)."""
+    repo.create("cases", "MC-0001", {"status": "RECEIVED"})
+
+    def dup(tx):
+        tx.get("cases", "MC-0001")
+        tx.create("cases", "MC-0001", {"status": "ASSIGNED"})
+
+    with pytest.raises(AlreadyExists):
+        repo.run_transaction(dup)
+    assert repo.get("cases", "MC-0001") == {"status": "RECEIVED"}
