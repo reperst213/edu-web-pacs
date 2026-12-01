@@ -12,6 +12,7 @@ DATA_DIR 아래:
   os.link는 같은 이름이 이미 있으면 FileExistsError를 내므로 덮어쓰기가 절대 일어나지 않는다
   (os.replace는 덮어쓰기 때문에 원본에는 쓰지 않는다).
 - tmp와 originals는 같은 DATA_DIR 안에 있어야 한다 (다른 디스크면 link가 안 됨).
+- 순서: link → tmp 삭제 → originals 파일에 chmod 0o444 (Windows에서 읽기 전용 파일 삭제 실패 방지).
 - DB에는 DATA_DIR 기준 상대 경로("originals/IMG-....dcm")를 저장한다. 서버 폴더가 바뀌어도 그대로 쓸 수 있다.
 """
 import os
@@ -65,10 +66,12 @@ def save_original(image_id: str, ext: str, data: bytes) -> Path:
         raise FileExistsError(str(final))
     tmp = _write_tmp(image_id, "." + ext, data)
     try:
-        os.chmod(tmp, 0o444)  # 읽기 전용
-        os.link(tmp, final)   # 한 번에 걸기, 같은 이름이 있으면 실패
+        os.link(tmp, final)  # 한 번에 걸기, 같은 이름이 있으면 실패
     finally:
         tmp.unlink(missing_ok=True)  # tmp 쪽 이름만 지운다 (originals 파일은 남음)
+    # 읽기 전용은 tmp를 지운 뒤에 건다. 하드링크라 둘이 같은 파일이어서, 먼저 걸면
+    # Windows는 읽기 전용 파일을 지우지 못해 업로드가 실패한다 (#75 리뷰).
+    os.chmod(final, 0o444)
     return final
 
 
