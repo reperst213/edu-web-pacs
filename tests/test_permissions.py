@@ -16,7 +16,7 @@ from services.types import ROLES, Actor, Status
 #   본인 조건: "" 없음 · "등록" 본인 등록 · "배정" 본인 배정
 SPEC: dict[str, dict[str, tuple[str, str]]] = {
     "case.create":           {"registrar": ("", ""), "admin": ("", "")},
-    "image.upload":          {"registrar": ("", ""), "admin": ("", "")},
+    "image.upload":          {"registrar": ("등록", ""), "admin": ("", "")},
     "case.update_intake":    {"registrar": ("등록", "RECEIVED"), "admin": ("", "")},
     "case.read":             {"registrar": ("등록", ""), "reviewer": ("배정", ""), "admin": ("", "")},
     "image.read":            {"registrar": ("등록", ""), "reviewer": ("배정", ""), "admin": ("", "")},
@@ -115,7 +115,7 @@ def test_reason_wrong_status(audit_calls):
 
 # ── case 없이 부른 경우 ───────────────────────────────────
 
-@pytest.mark.parametrize("action", ["case.create", "image.upload"])
+@pytest.mark.parametrize("action", ["case.create"])
 def test_no_case_needed_for_create(audit_calls, action):
     require(Actor(uid=ME, role="registrar"), action)
 
@@ -127,7 +127,7 @@ def test_admin_needs_no_case(audit_calls, action):
 
 @pytest.mark.parametrize("role,action", [
     ("registrar", "case.read"), ("reviewer", "case.read"),
-    ("reviewer", "process.run"), ("registrar", "review.resubmit"),
+    ("reviewer", "process.run"), ("registrar", "review.resubmit"), ("registrar", "image.upload"),
 ])
 def test_owner_rule_without_case_is_denied(audit_calls, role, action):
     with pytest.raises(PermissionDenied, match="케이스 정보가 없어"):
@@ -166,3 +166,19 @@ def test_deny_writes_real_audit_log():
         assert doc["reason"]
     finally:
         audit.configure(None)
+
+
+# ── image.upload: 등록 담당자는 본인이 등록한 케이스에만 (12/1, #54) ──────────
+
+def test_registrar_can_upload_to_own_case(audit_calls):
+    require(Actor(uid=ME, role="registrar"), "image.upload", make_case(True, Status.RECEIVED))
+    assert audit_calls == []
+
+
+def test_registrar_cannot_upload_to_others_case(audit_calls):
+    with pytest.raises(PermissionDenied, match="본인이 등록한"):
+        require(Actor(uid=ME, role="registrar"), "image.upload", make_case(False, Status.RECEIVED))
+    [(args, _)] = audit_calls
+    actor, action, target, result, reason = args
+    assert (actor.uid, action, target, result) == (ME, "image.upload", "MC-0001", "deny")
+    assert "본인이 등록한" in reason
