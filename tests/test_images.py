@@ -71,6 +71,8 @@ def test_upload_png_saves_everything(repo, logs):
     doc = repo.get("images", image_id)
     assert doc["case_id"] == "MC-0001"
     assert doc["format"] == "png" and (doc["width"], doc["height"]) == (2000, 1500)
+    assert doc["source_name"] == "lesion"
+    assert doc["lesion_id"] is None and doc["anatom_site"] is None and doc["diagnosis_ref"] is None
     assert doc["uploaded_by"] == REGISTRAR.uid
     assert doc["original_path"] == f"originals/{image_id}.png"
     assert repo.get("cases", "MC-0001")["image_count"] == 1
@@ -213,7 +215,7 @@ def test_get_tags_png(repo):
     image_id = images.upload_image(REGISTRAR, "MC-0001", "lesion.png", make_png(2000, 1500))
     tags = images.get_tags(REGISTRAR, image_id)
     assert tags["형식"] == "PNG"
-    assert tags["파일 이름"] == "lesion.png"
+    assert tags["원본 이름"] == "lesion"
     assert tags["크기"] == "2000×1500"
     assert tags["용량"].endswith("MB")
 

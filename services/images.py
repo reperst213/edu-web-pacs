@@ -14,10 +14,14 @@ DB 쓰기가 실패하면 원본 파일을 orphans/로 옮기고 실패를 안�
 정한 것 (팀원 2, PR에서 확인받기):
 - 영상은 접수(RECEIVED)·보완 요청(NEEDS_REWORK) 상태인 케이스에만 올릴 수 있다.
   배정·검토 중에 영상이 바뀌면 검토자가 보던 화면과 달라지기 때문이다.
+- 필드는 계획서 6.1 images 표를 따른다. source_name은 올린 파일 이름에서 확장자를 뺀 것(ISIC_0015719).
+  lesion_id·anatom_site·diagnosis_ref는 ISIC 메타데이터에서만 알 수 있어서 화면 업로드에서는 None으로 두고,
+  seed_demo.py(#25)가 ISIC CSV 값으로 채운다. image_id 필드도 함께 저장한다 (cases의 case_id와 같은 방식).
 """
 import hashlib
 import logging
 from datetime import datetime, timezone
+from pathlib import PurePath
 
 import numpy as np
 from PIL import Image
@@ -99,7 +103,9 @@ def upload_image(actor: Actor, case_id: str, filename: str, data: bytes) -> str:
 
     now = datetime.now(timezone.utc)
     doc = {
-        "image_id": image_id, "case_id": case_id, "filename": filename,
+        "image_id": image_id, "case_id": case_id,
+        "source_name": PurePath(filename).stem, "lesion_id": None,
+        "anatom_site": None, "diagnosis_ref": None,
         "format": meta["format"], "sha256": sha256,
         "width": meta["width"], "height": meta["height"], "size_bytes": meta["size_bytes"],
         "photometric": meta["photometric"], "dicom_tags": meta["dicom_tags"],
@@ -168,7 +174,7 @@ def load_preview(actor: Actor, image_id: str):
 def get_tags(actor: Actor, image_id: str) -> dict:
     """반환: 화면에 보여줄 DICOM 태그 (PNG/JPEG는 파일 정보).
 
-    {"형식": "DICOM", "파일 이름": ..., "크기": "6000×4000", "용량": "8.2 MB", ...DICOM 태그}
+    {"형식": "DICOM", "원본 이름": "ISIC_0015719", "크기": "6000×4000", "용량": "8.2 MB", ...DICOM 태그}
     환자 식별 정보는 처음부터 저장하지 않는다 (core/image_io._DICOM_TAGS).
     """
     repo = _get_repo()
@@ -177,7 +183,7 @@ def get_tags(actor: Actor, image_id: str) -> dict:
 
     tags = {
         "형식": _FORMAT_LABELS.get(image["format"], image["format"]),
-        "파일 이름": image["filename"],
+        "원본 이름": image.get("source_name") or "",
         "크기": f"{image['width']}×{image['height']}",
         "용량": f"{image['size_bytes'] / 1024 / 1024:.1f} MB",
         "색 공간": image.get("photometric", ""),
