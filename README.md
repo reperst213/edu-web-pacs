@@ -20,7 +20,7 @@
 
 자기 행의 GitHub 칸은 각자 PR로 채웁니다 (아래 "처음 할 일" 6번).
 
-## 처음 할 일 (11/29까지)
+## 처음 할 일
 
 1. 저장소를 clone하고 커밋 작성자를 본인 GitHub 계정과 맞춥니다.
    ```bash
@@ -102,16 +102,18 @@ docs/             AI 사용 기록, 보고서용 그림
 ## 협업 규칙 (요약)
 
 - 모든 변경은 Issue → 브랜치(`feat/<번호>-<설명>`) → PR → 리뷰 짝 승인 → 병합.
-- PR에는 테스트 결과와 AI 사용 내용을 적습니다 (템플릿 있음). `docs/ai_usage.md`에도 한 줄 추가합니다.
+- PR에는 테스트 결과와 AI 사용 내용을 적습니다 (템플릿 있음). `docs/ai_usage/PR-번호.md` 파일을 만듭니다 (견본 `docs/ai_usage/README.md`).
 - 남의 담당 파일은 직접 고치지 않고 Issue를 남깁니다.
 - `st.session_state` 키 접두어: `auth.`(1), `case.`(2), `viewer.`(3), `review.`·`search.`(4).
-- 자세한 내용은 팀 계획서(DermaPACS-Edu 프로젝트 계획서) 14·17·18·20장.
+- 자세한 내용은 노션 「계획서」 14·17·18·20장.
 
 ## Firebase 설정 (팀원 1)
 
 - Authentication: 이메일/비밀번호 로그인 사용.
+- 이메일 가입 기능은 꺼 두었고, 계정은 `scripts/create_users.py`로만 만듭니다.
 - Cloud Firestore: 위치 asia-northeast3(서울). 보안 규칙은 `firestore.rules`(전면 거부), 색인은 `firestore.indexes.json`.
 - 앱은 서버에서 Admin SDK로만 Firestore에 접근하고, 권한 검사는 `services/permissions.py`가 합니다.
+- 복합 색인은 콘솔에 만들어 두었습니다. 색인을 바꿀 때는 `firestore.indexes.json`도 같이 고칩니다.
 
 ### 테스트 계정
 
