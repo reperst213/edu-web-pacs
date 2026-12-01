@@ -15,7 +15,7 @@
 | --- | --- | --- | --- |
 | 팀원 1 | 조은보 (팀장) | 플랫폼 · 권한 · 배포 | [reperst213](https://github.com/reperst213) |
 | 팀원 2 | 장수희 | 데이터 · 케이스 · 기록 | [couldbe3](https://github.com/couldbe3) |
-| 팀원 3 | 조서린 | 뷰어 · 영상처리 | |
+| 팀원 3 | 조서린 | 뷰어 · 영상처리 | [seorin-cho](https://github.com/seorin-cho) | 
 | 팀원 4 | 장민성 | 검토 흐름 · 특화 기능 | |
 
 자기 행의 GitHub 칸은 각자 PR로 채웁니다 (아래 "처음 할 일" 6번).
@@ -158,9 +158,10 @@ cd /srv/dermapacs/app && uv sync && uv run pytest -q
 ### 서버 `.env`
 
 `/srv/dermapacs/app/.env`에 아래 항목을 둡니다. 비밀값(API 키)은 README에 적지 않고 팀장에게 1:1로 받습니다.
+서버 `.env`는 `.env.example`을 복사하지 말고 새로 작성합니다 (복사하면 `GOOGLE_APPLICATION_CREDENTIALS`가 Mac 예시 경로로 남아 키를 못 찾습니다).
 
 ```bash
-cp .env.example .env && chmod 600 .env
+install -m 600 /dev/null .env   # 빈 파일을 권한 600으로 만든 뒤 아래 항목을 적어 넣음
 ```
 
 ```ini
@@ -170,6 +171,12 @@ GOOGLE_APPLICATION_CREDENTIALS=/srv/dermapacs/secrets/sa-server.json
 DATA_DIR=/srv/dermapacs/data
 # 팀장에게 1:1로 받은 값을 = 뒤에 붙여 씁니다
 FIREBASE_WEB_API_KEY=
+```
+
+작성한 뒤 키 파일이 실제로 있는지 확인합니다:
+
+```bash
+[ -f "$(grep '^GOOGLE_APPLICATION_CREDENTIALS=' .env | cut -d= -f2-)" ] && echo "키 경로 OK" || echo "키 경로 확인 필요"
 ```
 
 - systemd가 이 파일을 그대로 읽으므로(`EnvironmentFile`) 줄 끝에 `#` 주석을 붙이지 않고, 주석은 따로 한 줄로 씁니다.
