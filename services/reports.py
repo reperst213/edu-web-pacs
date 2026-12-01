@@ -86,7 +86,7 @@ def save_draft(actor: Actor, case_id: str, findings: str,
         run = repo.get("processing_runs", run_id)
         if run is None or run.get("case_id") != case_id:
             raise ValidationError(f"이 케이스의 처리 이력이 아닙니다: {run_id}")
-        if run.get("state", "committed") != "committed":
+        if run.get("state") != "committed":  # state가 없으면 완료로 보지 않는다 (#57 리뷰)
             raise ValidationError(f"끝나지 않았거나 실패한 처리 이력은 넣을 수 없습니다: {run_id}")
 
     def write(tx: Repository) -> int:
