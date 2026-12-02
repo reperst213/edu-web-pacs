@@ -46,12 +46,12 @@ with st.form("p2.form"):
                           format_func=lambda v: v if v == ALL else STATUS_LABELS[Status(v)])
     body_site = c3.selectbox("부위", [ALL, *cases.BODY_SITES],
                              format_func=lambda v: v if v == ALL else cases.BODY_SITES[v])
-    c4, c5 = st.columns(2)
-    if reviewers:
+    if reviewers:  # 담당자 필터는 관리자만 → 없으면 등록일 칸이 한 줄을 다 쓴다
+        c4, c5 = st.columns(2)
         assignee = c4.selectbox("담당자", [ALL, *reviewers],
                                 format_func=lambda v: v if v == ALL else reviewers[v])
     else:
-        assignee = ALL
+        c5, assignee = st.container(), ALL
     days = c5.date_input("등록일 범위 (한국 날짜)", value=(), format="YYYY-MM-DD")
     submitted = st.form_submit_button("검색", type="primary")
 
