@@ -1,6 +1,7 @@
 """검토 메모 (FR-11). 담당: 팀원 1 (11/29 #33에서 팀원 2 → 팀원 1로 재배정).
 
-M1(12/5): add_note, list_notes. edit_note와 수정 이력(notes/{id}/revisions)은 12/8 PR.
+- add_note, list_notes (M1, PR #43)
+- edit_note (#33 2단계): 작성자 본인 + 검토 중일 때만. 고치기 전 내용은 notes/{id}/revisions에 보존.
 
 규칙 (계획서 18.2·18.3):
 - 맨 먼저 require()로 권한을 확인한다. 쓰기는 "note.write", 읽기는 "case.read".
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 
 from repositories.base import Repository
 from services import audit, permissions
-from services.errors import NotFound, ValidationError
+from services.errors import NotFound, PermissionDenied, ValidationError
 from services.types import Actor, Status
 
 COLLECTION = "notes"
@@ -62,11 +63,7 @@ def add_note(actor: Actor, case_id: str, body: str,
 
     if case.get("status") != Status.IN_REVIEW.value:
         raise ValidationError("검토 중인 케이스에만 메모를 남길 수 있습니다.")
-    text = (body or "").strip()
-    if not text:
-        raise ValidationError("메모 내용을 입력하세요.")
-    if len(text) > MAX_LENGTH:
-        raise ValidationError(f"메모는 {MAX_LENGTH:,}자까지 쓸 수 있습니다 (지금 {len(text):,}자).")
+    text = _clean_body(body)
     _check_link(repo, "images", image_id, case_id, "영상")
     _check_link(repo, "processing_runs", run_id, case_id, "처리 이력")
 
@@ -90,8 +87,80 @@ def add_note(actor: Actor, case_id: str, body: str,
     return note_id
 
 
+def revisions_col(note_id: str) -> str:
+    return f"{COLLECTION}/{note_id}/revisions"
+
+
+def _clean_body(body) -> str:
+    text = (body or "").strip()
+    if not text:
+        raise ValidationError("메모 내용을 입력하세요.")
+    if len(text) > MAX_LENGTH:
+        raise ValidationError(f"메모는 {MAX_LENGTH:,}자까지 쓸 수 있습니다 (지금 {len(text):,}자).")
+    return text
+
+
+def _check_editable(case: dict) -> None:
+    status = case.get("status")
+    if status == Status.DONE.value:
+        raise ValidationError("완료된 케이스의 메모는 고칠 수 없습니다.")
+    if status != Status.IN_REVIEW.value:
+        raise ValidationError("검토 중인 케이스의 메모만 고칠 수 있습니다.")
+
+
 def edit_note(actor: Actor, note_id: str, body: str) -> None:
-    raise NotImplementedError("팀원 1 · 12/8 (#33 남은 일: 수정 + revisions 보존)")
+    """메모를 고친다. 작성자 본인 + 검토 중일 때만. 고치기 전 내용은 revisions에 남긴다.
+
+    순서: 메모·케이스 읽기 → require("note.write") → 작성자 확인 → 상태 확인 → 입력 검사
+          → 트랜잭션(다시 읽고 확인 → 이전 판 보존 → 본문 수정) → 트랜잭션 밖에서 allow 기록.
+    내용이 그대로면 저장도 기록도 하지 않는다.
+    """
+    repo = _get_repo()
+    note = repo.get(COLLECTION, note_id)
+    if note is None:
+        raise NotFound("메모를 찾을 수 없습니다.")
+    case_id = note["case_id"]
+    case = _load_case(repo, case_id)
+    permissions.require(actor, "note.write", case)
+
+    target = f"{case_id}/{note_id}"
+    if note.get("author_uid") != actor.uid:
+        message = "본인이 쓴 메모만 고칠 수 있습니다."
+        try:  # require()가 아니라 여기서 막은 거부도 기록한다 (트랜잭션 밖)
+            audit.log(actor, "note.write", target, "deny", reason=message)
+        except Exception:
+            logger.exception("감사 로그 기록 실패 (note.write deny, %s)", target)
+        raise PermissionDenied(message)
+    _check_editable(case)
+    text = _clean_body(body)
+    if text == note.get("body"):
+        return
+
+    def write(tx: Repository) -> None:
+        # 읽기 먼저: require() 뒤에 상태가 바뀌었을 수 있다 (T4로 완료 등)
+        current = tx.get(COLLECTION, note_id)
+        latest_case = tx.get("cases", case_id)
+        if current is None:
+            raise NotFound("메모를 찾을 수 없습니다.")
+        if latest_case is None:
+            raise NotFound(f"케이스 {case_id}를 찾을 수 없습니다.")
+        _check_editable(latest_case)
+        # 쓰기 나중
+        now = datetime.now(timezone.utc)
+        tx.create(revisions_col(note_id), uuid.uuid4().hex, {
+            "body": current.get("body", ""),
+            "updated_at": current.get("updated_at"),  # 그 판이 마지막으로 저장된 시각
+            "archived_at": now,
+            "archived_by": actor.uid,
+        })
+        tx.update(COLLECTION, note_id, {"body": text, "updated_at": now})
+
+    repo.run_transaction(write)
+
+    try:  # 트랜잭션 밖, 저장이 끝난 뒤
+        audit.log(actor, "note.write", target, "allow", reason="메모 수정")
+    except Exception:
+        logger.exception("감사 로그 기록 실패 (note.write allow, %s)", target)
 
 
 def list_notes(actor: Actor, case_id: str) -> list[dict]:

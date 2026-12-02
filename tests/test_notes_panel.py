@@ -66,3 +66,67 @@ def test_no_form_for_registrar_or_admin():
 def test_no_form_when_not_in_review():
     at = run("reviewer", "DONE")
     assert len(at.text_area) == 0
+
+
+# ── 수정 버튼 (#33 2단계) ────────────────────────────────
+
+def _edit_app(role: str, status: str | None, uid: str = "u-1", fail: str = ""):
+    from datetime import datetime, timezone
+
+    import streamlit as st
+
+    from services import notes
+    from services.errors import ValidationError
+    from services.types import Actor
+    from ui.notes_panel import notes_panel
+
+    t0 = datetime(2026, 11, 29, 3, 0, tzinfo=timezone.utc)
+    store = st.session_state.setdefault("test.notes", {
+        "mine": {"body": "내 메모", "author_uid": "u-1", "updated_at": t0},
+        "other": {"body": "남의 메모", "author_uid": "u-2", "updated_at": t0},
+    })
+
+    def list_notes(actor, case_id):
+        return [{"note_id": k, "created_at": t0, **v} for k, v in store.items()]
+
+    def edit_note(actor, note_id, body):
+        if fail:
+            raise ValidationError(fail)
+        store[note_id] = {**store[note_id], "body": body,
+                          "updated_at": datetime(2026, 11, 29, 4, 0, tzinfo=timezone.utc)}
+
+    notes.list_notes, notes.edit_note = list_notes, edit_note
+    notes_panel(Actor(uid=uid, role=role), "MC-0001", case_status=status)
+
+
+def run_edit(role, status="IN_REVIEW", uid="u-1", fail=""):
+    return AppTest.from_function(_edit_app, kwargs={"role": role, "status": status, "uid": uid,
+                                                    "fail": fail}).run()
+
+
+def test_edit_button_only_on_my_note():
+    at = run_edit("reviewer")
+    assert not at.exception
+    assert [e.label for e in at.expander] == ["수정"]           # 내 메모 하나에만
+    assert [b.label for b in at.button] == ["수정 저장", "메모 저장"]
+
+
+def test_edit_saves_and_shows_edited_mark():
+    at = run_edit("reviewer")
+    [t for t in at.text_area if t.label == "메모 고치기"][0].input("고친 메모")
+    [b for b in at.button if b.label == "수정 저장"][0].click().run()
+    assert not at.exception
+    assert "고친 메모" in [t.value for t in at.text]
+    assert any("수정됨 2026-11-29 13:00" in c.value for c in at.caption)  # UTC 04:00 → KST
+
+
+def test_edit_error_message_is_shown():
+    at = run_edit("reviewer", fail="완료된 케이스의 메모는 고칠 수 없습니다.")
+    [b for b in at.button if b.label == "수정 저장"][0].click().run()
+    assert [e.value for e in at.error] == ["완료된 케이스의 메모는 고칠 수 없습니다."]
+
+
+def test_no_edit_button_when_not_in_review_or_not_reviewer():
+    assert len(run_edit("reviewer", status="DONE").expander) == 0
+    assert len(run_edit("admin", uid="u-1").expander) == 0
+    assert len(run_edit("reviewer", uid="u-3").expander) == 0   # 내 메모가 없음
