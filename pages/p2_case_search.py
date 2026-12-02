@@ -2,7 +2,7 @@
 
 - 조회는 services.cases.search_cases 한 곳에서 한다. 누가 무엇을 보는지는 서비스가 정한다
   (등록 담당자 = 내가 등록한 것, 검토자 = 나에게 배정된 것, 관리자 = 전부).
-- 고른 케이스 ID는 st.session_state["selected_case_id"]에 넣고 P4로 넘어간다 (P4 담당 팀원 4와 맞출 이름).
+- 고른 케이스는 주소의 ?case_id=로 P4에 넘긴다 (계획서 17.5, #63 P4가 이 값을 읽음, #76 리뷰).
 - 페이지: 지금까지 지나온 페이지의 cursor를 쌓아 두고 이전/다음으로 오간다.
 """
 from zoneinfo import ZoneInfo
@@ -16,7 +16,6 @@ from ui.common import require_actor, show_error
 KST = ZoneInfo("Asia/Seoul")
 PAGE_SIZE = 20
 ALL = "(전체)"
-SELECTED_KEY = "selected_case_id"
 
 actor = require_actor()
 st.title("케이스 검색")
@@ -107,5 +106,4 @@ if right.button("다음 ▶", disabled=next_cursor is None):
 if found:
     chosen = st.selectbox("열어 볼 케이스", [c["case_id"] for c in found])
     if st.button("케이스 상세 열기"):
-        st.session_state[SELECTED_KEY] = chosen
-        st.switch_page("pages/p4_case_detail.py")
+        st.switch_page("pages/p4_case_detail.py", query_params={"case_id": chosen})

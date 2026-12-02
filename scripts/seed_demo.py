@@ -1,7 +1,7 @@
 """시연용 케이스 20개 넣기 (계획서 19.2 팀원 2 카드). 담당: 팀원 2.
 
-    uv run python scripts/seed_demo.py --dry-run   # 무엇을 넣을지만 출력 (DB를 읽기만 함)
-    uv run python scripts/seed_demo.py             # Firestore에 넣기
+    uv run python scripts/seed_demo.py --images-dir ~/dermapacs-data/subset_v1 --dry-run   # 확인만
+    uv run python scripts/seed_demo.py --images-dir ~/dermapacs-data/subset_v1             # Firestore에 넣기
 
 - data_manifest/subset.csv의 demo_case_no 1~20 = 케이스 1~20 (환자 1명의 사진 8~12장 묶음, #21에서 선별).
 - 상태: 1~5 접수 · 6~10 배정 · 11~15 검토 중 · 16~20 완료 (각 5개). 담당 검토자는 reviewer1.
@@ -11,8 +11,10 @@
   상태 변경은 아직 review.transition()(팀원 4, #31)이 없어서 이 스크립트가 직접 쓰고,
   계획서 6.1 형식 그대로 cases/{id}/events에 이력을 남긴다 (from_status, to_status, actor_uid, reason, at).
 - 이미 케이스가 하나라도 있으면 멈춘다 (두 번 넣어 번호가 MC-0021부터 이어지는 것을 막음).
-- 영상은 #75(images) 병합 뒤 이 스크립트에 붙인다: 같은 demo_case_no 사진을 upload_image로 올리고
-  lesion_id·anatom_site·diagnosis_ref를 이 CSV 값으로 채운다.
+- 영상: 케이스를 만든 직후(접수 상태) 같은 demo_case_no 사진을 images.upload_image()로 올리고,
+  images 문서의 lesion_id·anatom_site·diagnosis_ref를 CSV 값(lesion_id, anatom_site_general_challenge,
+  diagnosis)으로 채운다. 업로드는 접수 상태에서만 되므로 배정보다 먼저 한다 (#76 리뷰 ③).
+  사진 파일은 저장소에 없으므로 --images-dir로 폴더를 받는다. 쓰기 전에 204장이 다 있는지 먼저 확인한다.
 
 로컬 모드(MemoryRepository)는 앱을 끄면 비므로, 앱 쪽에서 seed(repo, uids)를 직접 부를 수 있게 함수로 나눴다.
 """
@@ -29,7 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from repositories.base import Repository  # noqa: E402
-from services import cases  # noqa: E402
+from services import cases, images  # noqa: E402
 from services.types import Actor, Status  # noqa: E402
 
 SUBSET_CSV = ROOT / "data_manifest" / "subset.csv"
@@ -38,6 +40,7 @@ EMAILS = {"registrar": f"registrar1@{DOMAIN}", "reviewer": f"reviewer1@{DOMAIN}"
 KST = ZoneInfo("Asia/Seoul")
 N_CASES = 20
 EXAM_TYPE = "dermoscopy"  # ISIC 2020은 모두 피부경 영상
+IMAGE_EXTS = (".dcm", ".png", ".jpg", ".jpeg")
 
 # 케이스 번호 → 목표 상태와 거쳐 갈 단계
 PATH = {
@@ -71,8 +74,26 @@ def load_plan(csv_path: Path = SUBSET_CSV) -> list[dict]:
         rows = groups[no]
         site = Counter(r["anatom_site_general_challenge"] for r in rows).most_common(1)[0][0]
         plan.append({"demo_case_no": no, "body_site": site, "status": target_status(no),
-                     "images": [r["image_name"] for r in rows]})
+                     "images": [{"name": r["image_name"], "lesion_id": r["lesion_id"] or None,
+                                 "anatom_site": r["anatom_site_general_challenge"],
+                                 "diagnosis_ref": r["diagnosis"] or None} for r in rows]})
     return plan
+
+
+def find_image_files(plan: list[dict], images_dir: Path) -> dict[str, Path]:
+    """사진 이름 → 파일 경로. 하나라도 없으면 아무것도 쓰기 전에 멈춘다."""
+    found, missing = {}, []
+    for item in plan:
+        for img in item["images"]:
+            path = next((images_dir / f"{img['name']}{ext}" for ext in IMAGE_EXTS
+                         if (images_dir / f"{img['name']}{ext}").is_file()), None)
+            if path is None:
+                missing.append(img["name"])
+            else:
+                found[img["name"]] = path
+    if missing:
+        raise SystemExit(f"{images_dir}에 사진이 없습니다 ({len(missing)}장): {', '.join(missing[:5])} …")
+    return found
 
 
 def find_uids(repo: Repository) -> dict[str, str]:
@@ -91,11 +112,17 @@ def find_uids(repo: Repository) -> dict[str, str]:
 
 
 def seed(repo: Repository, uids: dict[str, str], plan: list[dict] | None = None,
-         now: datetime | None = None) -> list[str]:
-    """케이스 20개를 만든다. cases.configure(repo)·audit.configure(repo)가 되어 있어야 한다. 반환: case_id 목록."""
+         now: datetime | None = None, images_dir: Path | None = None,
+         progress=None) -> list[str]:
+    """케이스 20개를 만든다. 반환: case_id 목록.
+
+    cases·images·audit에 configure(repo)가 되어 있어야 한다 (CLI는 bootstrap.configure_services).
+    images_dir가 None이면 영상 없이 케이스만 만든다 (로컬 모드·테스트용).
+    """
     if repo.query("cases", limit=1):
         raise SystemExit("이미 케이스가 있습니다. 빈 DB에서만 실행하세요 (두 번 넣으면 번호가 이어짐).")
     plan = plan or load_plan()
+    files = find_image_files(plan, images_dir) if images_dir is not None else {}
     now = now or datetime.now(timezone.utc)
     today = now.astimezone(KST).date()
     actors = {role: Actor(uid=uid, role=role) for role, uid in uids.items()}
@@ -104,6 +131,16 @@ def seed(repo: Repository, uids: dict[str, str], plan: list[dict] | None = None,
     for item in plan:
         no = item["demo_case_no"]
         case_id = cases.create_case(actors["registrar"], EXAM_TYPE, item["body_site"])
+
+        # 영상은 접수 상태일 때 먼저 올린다 (배정 뒤에는 업로드가 막힘)
+        for img in item["images"] if files else []:
+            path = files[img["name"]]
+            image_id = images.upload_image(actors["registrar"], case_id, path.name, path.read_bytes())
+            repo.update("images", image_id, {"lesion_id": img["lesion_id"],
+                                             "anatom_site": img["anatom_site"],
+                                             "diagnosis_ref": img["diagnosis_ref"]})
+        if progress:
+            progress(case_id, len(item["images"]) if files else 0)
         # 등록일을 지난 20일에 하루씩 나눈다 (P2 등록일 필터 시연용). 1번이 가장 오래됨.
         day = today - timedelta(days=N_CASES - no + 1)
         at = datetime.combine(day, time(10, 0), tzinfo=KST).astimezone(timezone.utc)
@@ -126,10 +163,18 @@ def seed(repo: Repository, uids: dict[str, str], plan: list[dict] | None = None,
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="시연용 케이스 20개 넣기 (Firestore)")
+    parser.add_argument("--images-dir", type=Path,
+                        help="시연용 ISIC 사진 폴더 (예: ~/dermapacs-data/subset_v1). 없으면 영상 없이 케이스만")
     parser.add_argument("--dry-run", action="store_true", help="무엇을 넣을지만 출력")
     args = parser.parse_args()
 
     plan = load_plan()
+    images_dir = args.images_dir.expanduser() if args.images_dir else None
+    if images_dir is not None:
+        find_image_files(plan, images_dir)  # 사진이 다 있는지 DB에 쓰기 전에 확인
+        print(f"사진 폴더 확인: {images_dir} ({sum(len(p['images']) for p in plan)}장)")
+    else:
+        print("--images-dir가 없어서 영상 없이 케이스만 넣습니다.")
     from repositories.firestore_repo import FirestoreRepository  # .env의 키로 연결 (#53)
     from services import bootstrap
 
@@ -142,7 +187,8 @@ def main() -> None:
         print("--dry-run: 아무것도 쓰지 않았습니다.")
         return
     bootstrap.configure_services(repo)
-    created = seed(repo, uids, plan)
+    created = seed(repo, uids, plan, images_dir=images_dir,
+                   progress=lambda cid, n: print(f"  {cid} 영상 {n}장", flush=True))
     print(f"완료: {created[0]} ~ {created[-1]} ({len(created)}개)")
 
 
