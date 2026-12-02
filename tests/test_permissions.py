@@ -7,6 +7,7 @@ import itertools
 
 import pytest
 
+from repositories.memory_repo import MemoryRepository
 from services import audit, permissions
 from services.errors import PermissionDenied
 from services.permissions import ACTIONS, require
@@ -153,9 +154,7 @@ def test_audit_failure_still_denies(monkeypatch):
 
 
 def test_deny_writes_real_audit_log():
-    from tests.test_audit import TempRepo
-
-    repo = TempRepo()
+    repo = MemoryRepository()
     audit.configure(repo)
     try:
         with pytest.raises(PermissionDenied):

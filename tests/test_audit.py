@@ -8,10 +8,6 @@ from services import audit
 from services.types import Actor
 
 
-# PR #9 tests/test_permissions.py 가 아직 TempRepo 이름으로 가져다 쓴다. #9 병합 뒤 지운다.
-TempRepo = MemoryRepository
-
-
 ADMIN = Actor(uid="u-admin", role="admin")
 
 
