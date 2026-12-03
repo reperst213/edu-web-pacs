@@ -7,7 +7,7 @@ import copy
 import operator
 from typing import Any, Callable
 
-from repositories.base import AlreadyExists, DocumentNotFound, Repository
+from repositories.base import AlreadyExists, DocumentNotFound, Repository, prepare_data
 
 # where 에서 쓸 수 있는 비교 기호
 _OPS: dict[str, Callable[[Any, Any], bool]] = {
@@ -32,16 +32,18 @@ class MemoryRepository(Repository):
         return copy.deepcopy(doc)  # 복사본을 줘서 밖에서 고쳐도 저장소는 안 바뀐다
 
     def create(self, col: str, id: str, data: dict) -> None:
+        clean = prepare_data(data)  # "_id" 빼기, 점(.) 필드 거부
         docs = self._data.setdefault(col, {})
         if id in docs:
             raise AlreadyExists(f"{col}/{id} 문서가 이미 있습니다")
-        docs[id] = copy.deepcopy(data)
+        docs[id] = copy.deepcopy(clean)
 
     def update(self, col: str, id: str, data: dict) -> None:
+        clean = prepare_data(data)  # "_id" 빼기, 점(.) 필드 거부
         docs = self._data.get(col, {})
         if id not in docs:
             raise DocumentNotFound(f"{col}/{id} 문서가 없습니다")
-        docs[id].update(copy.deepcopy(data))  # 주어진 필드만 바꾼다
+        docs[id].update(copy.deepcopy(clean))  # 주어진 필드만 바꾼다
 
     def query(self, col: str, where: list[tuple[str, str, Any]] | None = None,
               order_by: list[tuple[str, str]] | None = None, limit: int | None = None,
