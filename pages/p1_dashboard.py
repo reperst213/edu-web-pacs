@@ -5,4 +5,8 @@ from ui.common import require_actor
 
 actor = require_actor()
 st.title("대시보드")
-st.info("준비 중 · 검토자: 처리할 업무 / 완료한 업무 탭 (팀원 4) · 등록 담당자·관리자 화면 (팀원 1)")
+if actor.role == "reviewer":
+    from ui.review_panels import worklist_tabs  # 팀원 4
+    worklist_tabs(actor)
+else:
+    st.info("준비 중 · 등록 담당자·관리자 화면 (팀원 1)")
