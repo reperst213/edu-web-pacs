@@ -26,6 +26,13 @@ class TempAuth:
         self.deleted.append(uid)
         self.users = {e: u for e, u in self.users.items() if u["uid"] != uid}
 
+    def update_user(self, uid, password):
+        for u in self.users.values():
+            if u["uid"] == uid:
+                u["password"] = password
+                return type("U", (), {"uid": uid})
+        raise self.UserNotFoundError(uid)
+
 
 class TempDb:
     def __init__(self, fail: bool = False):
@@ -129,3 +136,69 @@ def test_read_password_rejects(monkeypatch, inputs, msg):
     monkeypatch.setattr(cu.getpass, "getpass", lambda *a: next(it))
     with pytest.raises(SystemExit, match=msg):
         cu.read_password()
+
+
+# ── --reset-password: 이미 있는 계정의 비밀번호만 바꾼다 ──────────────────
+
+EMAILS = [f"{a.local}@x.test" for a in cu.ACCOUNTS]
+
+
+def make_all(fa, db, password="old-pw"):
+    return {e: cu.ensure_user(fa, db, e, a.display_name, a.role, password)[0]
+            for e, a in zip(EMAILS, cu.ACCOUNTS)}
+
+
+def test_reset_changes_only_password():
+    fa, db = TempAuth(), TempDb()
+    uids = make_all(fa, db)
+    db.docs[uids[EMAILS[2]]]["active"] = False  # 비활성 계정도 그대로 있어야 함
+    docs_before = {uid: dict(doc) for uid, doc in db.docs.items()}
+
+    result = cu.reset_passwords(fa, EMAILS, "new-common-pw")
+
+    assert result == [(e, uids[e]) for e in EMAILS]
+    assert all(fa.users[e]["password"] == "new-common-pw" for e in EMAILS)
+    assert {e: u["uid"] for e, u in fa.users.items()} == uids  # uid 그대로, 새 계정 없음
+    assert db.docs == docs_before                              # users 문서·active 그대로
+
+
+def test_reset_with_missing_account_changes_nothing():
+    fa, db = TempAuth(), TempDb()
+    make_all(fa, db)
+    fa.delete_user(fa.users[EMAILS[3]]["uid"])
+
+    with pytest.raises(SystemExit, match=EMAILS[3]):
+        cu.reset_passwords(fa, EMAILS, "new-common-pw")
+    assert all(u["password"] == "old-pw" for u in fa.users.values())  # 하나도 안 바뀜
+    assert EMAILS[3] not in fa.users                                   # 새로 만들지도 않음
+
+
+def test_dry_run_reset_asks_nothing(capsys, monkeypatch):
+    monkeypatch.setattr(cu.getpass, "getpass", lambda *a: pytest.fail("비밀번호를 묻지 않아야 함"))
+    assert cu.main(["--reset-password", "--dry-run", "--domain", "example.test"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("[dry-run] 비밀번호 변경") == 4
+
+
+def test_main_reset_password_never_prints_password_or_touches_firestore(capsys, monkeypatch):
+    import sys
+    import types
+
+    fa = TempAuth()
+    for a in cu.ACCOUNTS:
+        fa.create_user(f"{a.local}@{cu.DEFAULT_DOMAIN}", "old-pw", a.display_name)
+    fake = types.ModuleType("firebase_admin")
+    fake._apps = {"[DEFAULT]": object()}
+    fake.initialize_app = lambda: pytest.fail("이미 초기화됨")
+    fake.auth = fa
+    fake.firestore = types.SimpleNamespace(
+        client=lambda: pytest.fail("비밀번호 변경은 Firestore를 건드리지 않아야 함"))
+    monkeypatch.setitem(sys.modules, "firebase_admin", fake)
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr(cu.getpass, "getpass", lambda *a: "new-common-pw")
+
+    assert cu.main(["--reset-password"]) == 0
+    out = capsys.readouterr()
+    assert "new-common-pw" not in out.out + out.err
+    assert out.out.count("비밀번호 바꿈") == 4
+    assert all(u["password"] == "new-common-pw" for u in fa.users.values())
