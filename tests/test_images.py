@@ -242,3 +242,72 @@ def test_move_to_orphans_keeps_both_when_name_taken(repo):
     second = files.save_original("IMG-bbbbbbbbbbbb", "png", b"2")
     files.move_to_orphans(second)
     assert len(saved_files("orphans")) == 2
+
+
+# ---------- DICOM 업로드 (#54 남은 확인) ----------
+
+def make_dicom(pixels: np.ndarray, photometric: str) -> bytes:
+    """test_image_io.make_dicom과 같은 방법으로 작은 가짜 DICOM을 만든다."""
+    pytest.importorskip("pydicom")
+    from pydicom.dataset import Dataset, FileMetaDataset
+    from pydicom.uid import ExplicitVRLittleEndian, SecondaryCaptureImageStorage, generate_uid
+
+    meta = FileMetaDataset()
+    meta.MediaStorageSOPClassUID = SecondaryCaptureImageStorage
+    meta.MediaStorageSOPInstanceUID = generate_uid()
+    meta.TransferSyntaxUID = ExplicitVRLittleEndian
+    ds = Dataset()
+    ds.file_meta = meta
+    ds.SOPClassUID = meta.MediaStorageSOPClassUID
+    ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
+    ds.Modality = "XC"
+    ds.Rows, ds.Columns = pixels.shape[:2]
+    ds.SamplesPerPixel = 3
+    ds.PhotometricInterpretation = photometric
+    ds.PlanarConfiguration = 0
+    ds.BitsAllocated, ds.BitsStored, ds.HighBit, ds.PixelRepresentation = 8, 8, 7, 0
+    ds.PixelData = pixels.astype(np.uint8).tobytes()
+    buf = BytesIO()
+    ds.save_as(buf, enforce_file_format=True)
+    return buf.getvalue()
+
+
+def test_upload_dicom_saves_everything(repo, logs):
+    pixels = np.zeros((40, 60, 3), dtype=np.uint8)
+    pixels[...] = (200, 120, 90)
+    data = make_dicom(pixels, "RGB")
+    image_id = images.upload_image(REGISTRAR, "MC-0001", "ISIC_demo.dcm", data)
+
+    doc = repo.get("images", image_id)
+    assert doc["format"] == "dicom" and (doc["width"], doc["height"]) == (60, 40)
+    assert doc["source_name"] == "ISIC_demo"
+    assert doc["dicom_tags"]["Modality"] == "XC"
+    assert doc["original_path"] == f"originals/{image_id}.dcm"
+    assert doc["uploaded_at"].tzinfo is not None  # T5 비교용: 시간대 있는 UTC (#53 리뷰)
+    assert repo.get("cases", "MC-0001")["image_count"] == 1
+
+    original = files.resolve(doc["original_path"])
+    assert original.read_bytes() == data
+    assert stat.S_IMODE(original.stat().st_mode) == 0o444
+    assert saved_files("previews") == [f"{image_id}.png"]
+    assert saved_files("tmp") == []
+    assert logs == [("image.upload", f"images/{image_id}", "allow")]
+
+
+def test_upload_ybr_dicom_preview_is_rgb(repo):
+    pixels = np.zeros((40, 60, 3), dtype=np.uint8)
+    pixels[...] = (76, 85, 255)  # YBR로 적은 "빨강" (ISIC DICOM은 YBR_FULL_422)
+    image_id = images.upload_image(REGISTRAR, "MC-0001", "red.dcm", make_dicom(pixels, "YBR_FULL"))
+
+    r, g, b = (int(v) for v in images.load_preview(REGISTRAR, image_id)[0, 0])
+    assert r > 200 and g < 60 and b < 60
+
+
+def test_get_tags_dicom(repo):
+    pixels = np.zeros((40, 60, 3), dtype=np.uint8)
+    image_id = images.upload_image(REGISTRAR, "MC-0001", "ISIC_demo.dcm", make_dicom(pixels, "RGB"))
+    tags = images.get_tags(REGISTRAR, image_id)
+    assert tags["형식"] == "DICOM"
+    assert tags["원본 이름"] == "ISIC_demo"
+    assert tags["크기"] == "60×40"
+    assert tags["Modality"] == "XC"
