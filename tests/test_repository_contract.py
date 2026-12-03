@@ -29,8 +29,7 @@ def repo(request):
     yield FirestoreRepository(db, prefix=prefix)
     for col in db.collections():  # 테스트가 만든 컬렉션만 지운다
         if col.id.startswith(prefix):
-            for snap in col.stream():
-                snap.reference.delete()
+            db.recursive_delete(col)  # 하위 컬렉션(cases/.../events)까지 지운다
 
 
 # ── get · create · update ─────────────────────────────────
@@ -145,3 +144,36 @@ def test_transaction_duplicate_create_raises(repo):
     with pytest.raises(AlreadyExists):
         repo.run_transaction(dup)
     assert repo.get("cases", "MC-0001") == {"status": "RECEIVED"}
+
+# ── 하위 컬렉션 경로 (#53 민성 님 리뷰) ─────────────────────
+
+def test_subcollection_path(repo):
+    """review.py의 cases/{id}/events, reports.py의 reports/{id}/revisions처럼
+    col 자리에 하위 컬렉션 경로를 넣어 쓰는 경우."""
+    repo.create("cases", "MC-0001", {"status": "RECEIVED"})
+    repo.create("cases", "MC-0002", {"status": "RECEIVED"})
+    for n, to in enumerate(["ASSIGNED", "IN_REVIEW", "DONE"], start=1):
+        repo.create("cases/MC-0001/events", f"e{n}", {"n": n, "to_status": to})
+    repo.create("cases/MC-0002/events", "e1", {"n": 1, "to_status": "ASSIGNED"})
+
+    assert repo.get("cases/MC-0001/events", "e2")["to_status"] == "IN_REVIEW"
+    got = repo.query("cases/MC-0001/events", order_by=[("n", "asc")])
+    assert [d["_id"] for d in got] == ["e1", "e2", "e3"]  # 다른 케이스 events는 섞이지 않음
+
+    repo.update("cases/MC-0001/events", "e3", {"reason": "확인"})
+    assert repo.get("cases/MC-0001/events", "e3")["reason"] == "확인"
+    assert repo.get("cases", "MC-0001") == {"status": "RECEIVED"}  # 부모 문서는 그대로 (get은 _id를 붙이지 않음)
+
+
+def test_subcollection_in_transaction(repo):
+    """review.transition()처럼 트랜잭션 안에서 케이스 수정 + events 생성."""
+    repo.create("cases", "MC-0001", {"status": "RECEIVED", "version": 1})
+
+    def fn(tx):
+        case = tx.get("cases", "MC-0001")
+        tx.update("cases", "MC-0001", {"status": "ASSIGNED", "version": case["version"] + 1})
+        tx.create("cases/MC-0001/events", "e1", {"to_status": "ASSIGNED"})
+
+    repo.run_transaction(fn)
+    assert repo.get("cases", "MC-0001")["version"] == 2
+    assert [d["_id"] for d in repo.query("cases/MC-0001/events")] == ["e1"]
