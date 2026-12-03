@@ -74,6 +74,7 @@ def env(monkeypatch):
     repo.create("processing_runs", "run-pending", {"case_id": "MC-0001", "state": "pending"})
     repo.create("processing_runs", "run-failed", {"case_id": "MC-0001", "state": "failed"})
     repo.create("processing_runs", "run-other", {"case_id": "MC-0002", "state": "committed"})
+    repo.create("processing_runs", "run-nostate", {"case_id": "MC-0001"})
     yield type("Env", (), {"repo": repo, "calls": calls, "logs": logs})
     reports.configure(None)
 
@@ -223,6 +224,7 @@ def test_findings_must_be_text(env, findings):
     ("run-none", "이 케이스의 처리 이력이 아닙니다"),
     ("run-pending", "끝나지 않았거나 실패한"),
     ("run-failed", "끝나지 않았거나 실패한"),
+    ("run-nostate", "끝나지 않았거나 실패한"),  # state 필드가 없으면 완료가 아님
 ])
 def test_rejects_bad_runs(env, run_id, msg):
     with pytest.raises(ValidationError, match=msg):
@@ -278,13 +280,6 @@ def test_get_report_does_not_audit(env):
 def test_get_report_unknown_case(env):
     with pytest.raises(NotFound):
         reports.get_report(ADMIN, "MC-9999")
-
-
-# ── finalize는 아직 ─────────────────────────────────────
-
-def test_finalize_waits_for_transition():
-    with pytest.raises(NotImplementedError, match="transition"):
-        reports.finalize(REV, "MC-0001")
 
 
 def test_requires_configure():
