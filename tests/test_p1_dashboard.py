@@ -95,12 +95,17 @@ def test_registrar_sees_only_own_not_done(repo):
     assert len(at.metric) == 0  # 상태별 건수는 관리자만
 
 
-def test_reviewer_gets_placeholder(repo):
-    add(repo, 1, status="ASSIGNED", assignee="u-rev")
-    at = open_page(REVIEWER)
-    assert not at.exception
-    assert any("#63" in i.value for i in at.info)
-    assert len(at.dataframe) == 0
+def test_reviewer_gets_worklist_tabs(repo):  # 검토자 분기는 #63 worklist_tabs
+    from services import review
+    review.configure(repo)
+    try:
+        add(repo, 1, status="ASSIGNED", assignee="u-rev")
+        at = open_page(REVIEWER)
+        assert not at.exception
+        assert [t.label for t in at.tabs] == ["처리할 업무 (1)", "완료한 업무 (0)"]
+        assert len(at.metric) == 0  # 상태별 건수는 관리자만
+    finally:
+        review.configure(None)
 
 
 def test_open_case_goes_to_p4_with_query_param(repo, monkeypatch):

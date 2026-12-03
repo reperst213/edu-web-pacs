@@ -71,4 +71,5 @@ elif actor.role == "registrar":
     case_table(mine, "mine")
 
 else:  # 검토자: 처리할 업무 / 완료한 업무 탭은 #63 worklist() (팀원 4)
-    st.info("검토자 작업 목록은 준비 중입니다 (#63).")
+    from ui.review_panels import worklist_tabs  # 팀원 4
+    worklist_tabs(actor)
