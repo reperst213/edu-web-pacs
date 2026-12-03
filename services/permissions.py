@@ -41,7 +41,7 @@ ASSIGNED = Rule(owner="assigned")
 # action → {역할: 조건}. 표에 없는 역할은 거부.
 RULES: dict[str, dict[str, Rule]] = {
     "case.create": {"registrar": ANY, "admin": ANY},
-    "image.upload": {"registrar": ANY, "admin": ANY},
+    "image.upload": {"registrar": REGISTERED, "admin": ANY},  # 본인 등록 케이스만 (계획서 18.2, 12/1 #54)
     "case.update_intake": {"registrar": Rule("registered", Status.RECEIVED), "admin": ANY},
     "case.read": {"registrar": REGISTERED, "reviewer": ASSIGNED, "admin": ANY},
     "image.read": {"registrar": REGISTERED, "reviewer": ASSIGNED, "admin": ANY},
