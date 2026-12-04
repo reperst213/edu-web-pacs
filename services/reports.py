@@ -1,7 +1,7 @@
 """요약 리포트 (FR-12). 담당: 팀원 1 (11/29 #34에서 팀원 2 → 팀원 1로 재배정).
 
 - save_draft, get_report (#34 1단계, PR #57)
-- list_committed_runs, can_write, run_label, to_markdown: P7 리포트 화면용 (#34)
+- list_committed_runs, reference_names, can_write, run_label, reference_label, to_markdown: P7 리포트 화면용 (#34)
 - finalize(tx, ...), reopen(tx, ...) (#64): review.transition()의 T4·T6 트랜잭션 안에서만 부른다.
   리포트 확정·잠금·이전 판 보존 규칙을 이 파일 한 곳에 둔다. 저장소 읽기·쓰기만 하고 audit.log()는 부르지 않는다.
 
@@ -177,8 +177,6 @@ def get_report(actor: Actor, case_id: str) -> dict:
 
 KST = ZoneInfo("Asia/Seoul")
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
-# ui.common.BANNER와 같은 문장. 다운로드한 파일에도 남도록 Markdown 첫머리에 넣는다.
-DISCLAIMER = "교육용 모의 케이스 · 진단용 아님 · 데이터: ISIC 2020 Challenge Dataset (CC BY-NC)"
 
 
 def list_committed_runs(actor: Actor, case_id: str) -> list[dict]:
@@ -193,6 +191,25 @@ def list_committed_runs(actor: Actor, case_id: str) -> list[dict]:
     runs = repo.query("processing_runs", where=[("case_id", "==", case_id),
                                                 ("state", "==", "committed")])
     return sorted(runs, key=lambda r: (r.get("created_at") or _EPOCH, r["_id"]))
+
+
+def reference_names(actor: Actor, case_id: str) -> dict[str, str]:
+    """리포트 참고 사례의 원본 이름(images.source_name, 예: ISIC_0015719). {image_id: 이름}.
+
+    이름을 모르는 영상(문서 없음·이름 없음)은 빈 문자열.
+    """
+    repo = _get_repo()
+    case = _load_case(repo, case_id)
+    permissions.require(actor, "case.read", case)
+    report = repo.get(COLLECTION, case_id) or {}
+    return {i: ((repo.get("images", i) or {}).get("source_name") or "")
+            for i in report.get("reference_image_ids") or []}
+
+
+def reference_label(image_id: str, names: dict[str, str] | None = None) -> str:
+    """참고 사례 한 줄: "IMG-… (ISIC_…)". 이름을 모르면 ID만."""
+    name = (names or {}).get(image_id)
+    return f"{image_id} ({name})" if name else image_id
 
 
 def can_write(actor: Actor, case: dict, report: dict) -> bool:
@@ -212,8 +229,13 @@ def run_label(run: dict) -> str:
     return " · ".join(p for p in parts if p)
 
 
-def to_markdown(case: dict, report: dict, runs: list[dict] | None = None) -> str:
-    """다운로드용 Markdown (저장된 리포트 기준). runs는 used_run_ids를 설명할 처리 이력 문서들."""
+def to_markdown(case: dict, report: dict, runs: list[dict] | None = None, *, banner: str,
+                ref_names: dict[str, str] | None = None) -> str:
+    """다운로드용 Markdown (저장된 리포트 기준).
+
+    runs는 used_run_ids를 설명할 처리 이력 문서들, ref_names는 reference_names()의 결과.
+    banner는 화면 안내 문구(ui.common.BANNER)를 그대로 받는다 — 문구는 한 곳에만 둔다.
+    """
     case_id = report.get("case_id") or case.get("case_id", "")
     by_id = {r["_id"]: r for r in runs or []}
     status = case.get("status", "")
@@ -231,7 +253,7 @@ def to_markdown(case: dict, report: dict, runs: list[dict] | None = None) -> str
     lines = [
         f"# 요약 리포트 {case_id}",
         "",
-        f"> {DISCLAIMER}",
+        f"> {banner}",
         "",
         f"- 검사 구분: {cases.EXAM_TYPES.get(case.get('exam_type'), case.get('exam_type') or '')}",
         f"- 부위: {cases.body_site_label(case.get('body_site'))}",
@@ -248,5 +270,5 @@ def to_markdown(case: dict, report: dict, runs: list[dict] | None = None) -> str
     used = report.get("used_run_ids") or []
     lines += [f"- {run_label(by_id[r]) if r in by_id else r}" for r in used] or ["- 없음"]
     lines += ["", "## 참고 사례", ""]
-    lines += [f"- {i}" for i in report.get("reference_image_ids") or []] or ["- 없음"]
+    lines += [f"- {reference_label(i, ref_names)}" for i in report.get("reference_image_ids") or []] or ["- 없음"]
     return "\n".join(lines) + "\n"
