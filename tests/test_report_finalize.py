@@ -216,3 +216,88 @@ def test_empty_findings_rejected_by_both(repo, monkeypatch):
     assert type(ea.value).__name__ == "InvalidTransition"
     assert a.get("reports", CASE) == b.get("reports", CASE) == repo.get("reports", CASE)
     assert a.get("cases", CASE)["status"] == Status.IN_REVIEW.value
+
+
+# ── #64 호출부 교체: transition()의 T4·T6이 finalize/reopen을 부른다 ──────
+
+def test_t4_t6_call_finalize_and_reopen(repo, monkeypatch):
+    _seed(repo)
+    review.configure(repo)
+    calls = []
+    real_finalize, real_reopen = reports.finalize, reports.reopen
+
+    def spy_finalize(tx, actor, case_id, *, at=None):
+        calls.append(("finalize", actor.uid, case_id, at))
+        return real_finalize(tx, actor, case_id, at=at)
+
+    def spy_reopen(tx, actor, case_id, *, reason="", at=None):
+        calls.append(("reopen", actor.uid, case_id, reason, at))
+        return real_reopen(tx, actor, case_id, reason=reason, at=at)
+
+    monkeypatch.setattr(reports, "finalize", spy_finalize)
+    monkeypatch.setattr(reports, "reopen", spy_reopen)
+    times = iter([T_DONE, T_REOPEN])
+    monkeypatch.setattr(review, "_now", lambda: next(times))
+    try:
+        v = review.transition(REV, CASE, Status.DONE, 5)
+        assert report(repo)["finalized_at"] == T_DONE
+        review.transition(ADMIN, CASE, Status.IN_REVIEW, v, "소견 수정 필요")
+    finally:
+        review.configure(None)
+    assert calls == [("finalize", REV.uid, CASE, T_DONE),
+                     ("reopen", ADMIN.uid, CASE, "소견 수정 필요", T_REOPEN)]
+    assert report(repo)["finalized_at"] is None
+    assert len(repo.query(reports.revisions_col(CASE))) == 1
+
+
+def _snapshot(repo):
+    return (copy.deepcopy(repo.get("cases", CASE)), copy.deepcopy(report(repo)),
+            repo.query(review.events_col(CASE)))
+
+
+def _deny_logs(monkeypatch, repo):
+    logs = []
+
+    def log(actor, action, target, result, reason=""):
+        assert not repo.in_tx, "트랜잭션 안에서 audit.log()를 불렀습니다"
+        logs.append((action, result, reason))
+    monkeypatch.setattr(audit, "log", log)
+    return logs
+
+
+def test_t4_with_empty_findings_cancels_whole_transition(repo, monkeypatch):
+    _seed(repo)
+    repo.update("reports", CASE, {"findings": "   "})
+    review.configure(repo)
+    logs = _deny_logs(monkeypatch, repo)
+    before = _snapshot(repo)
+    try:
+        with pytest.raises(AppError, match="소견"):
+            review.transition(REV, CASE, Status.DONE, 5)
+    finally:
+        review.configure(None)
+    assert _snapshot(repo) == before  # 케이스 상태·version, 리포트, events 모두 그대로
+    assert before[0]["status"] == Status.IN_REVIEW.value and before[2] == []
+    assert [(a, r) for a, r, _ in logs] == [("review.complete", "deny")]
+
+
+def test_t4_rolled_back_when_finalize_fails_after_writing(repo, monkeypatch):
+    """finalize()가 리포트를 쓴 뒤 실패해도 케이스·events·리포트가 모두 취소되고 deny로 남는다."""
+    _seed(repo)
+    review.configure(repo)
+    logs = _deny_logs(monkeypatch, repo)
+    real_finalize = reports.finalize
+
+    def finalize_then_fail(tx, actor, case_id, *, at=None):
+        real_finalize(tx, actor, case_id, at=at)
+        raise ValidationError("확정 중 실패")
+    monkeypatch.setattr(reports, "finalize", finalize_then_fail)
+    before = _snapshot(repo)
+    try:
+        with pytest.raises(ValidationError, match="확정 중 실패"):
+            review.transition(REV, CASE, Status.DONE, 5)
+    finally:
+        review.configure(None)
+    assert _snapshot(repo) == before
+    assert report(repo)["finalized_at"] is None
+    assert logs == [("review.complete", "deny", "확정 중 실패")]
