@@ -1,0 +1,186 @@
+"""P7 리포트 화면(#34)과 화면용 reports 함수 테스트. 서비스·권한은 진짜, 저장소는 MemoryRepository."""
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from repositories.memory_repo import MemoryRepository
+from services import audit, cases, reports
+from services.errors import PermissionDenied
+from services.types import Actor
+
+PAGE = str(Path(__file__).resolve().parents[1] / "pages" / "p7_report.py")
+REG = Actor(uid="u-reg", role="registrar", email="reg@x.test")
+REV = Actor(uid="u-rev", role="reviewer", email="rev@x.test")
+OTHER_REV = Actor(uid="u-rev2", role="reviewer", email="rev2@x.test")
+ADMIN = Actor(uid="u-adm", role="admin", email="adm@x.test")
+CASE = "MC-0001"
+T0 = datetime(2026, 12, 3, 1, 0, tzinfo=timezone.utc)  # KST 10:00
+
+
+@pytest.fixture
+def repo():
+    r = MemoryRepository()
+    for svc in (cases, reports, audit):
+        svc.configure(r)
+    r.create("cases", CASE, {
+        "case_id": CASE, "exam_type": "dermoscopy", "body_site": "torso",
+        "registered_by": REG.uid, "registered_at": T0, "assignee_uid": REV.uid,
+        "status": "IN_REVIEW", "version": 3, "image_count": 1, "is_mock": True})
+    r.create("processing_runs", "run-b", {"case_id": CASE, "state": "committed", "algorithm": "A1",
+                                          "version": "0.1", "image_id": "IMG-1", "created_at": T0})
+    r.create("processing_runs", "run-a", {"case_id": CASE, "state": "committed", "image_id": "IMG-1"})
+    r.create("processing_runs", "run-p", {"case_id": CASE, "state": "pending"})
+    r.create("processing_runs", "run-x", {"case_id": "MC-0002", "state": "committed"})
+    yield r
+    for svc in (cases, reports, audit):
+        svc.configure(None)
+
+
+def set_status(repo, status):
+    repo.update("cases", CASE, {"status": status})
+
+
+def finalize(repo):
+    repo.run_transaction(lambda tx: reports.finalize(tx, REV, CASE, at=T0))
+
+
+# ── 화면용 함수 ────────────────────────────────────────────────
+
+def test_list_committed_runs_only_this_case_oldest_first(repo):
+    runs = reports.list_committed_runs(REV, CASE)
+    assert [r["_id"] for r in runs] == ["run-a", "run-b"]  # 시각 없는 것이 먼저, pending·다른 케이스 제외
+
+
+def test_list_committed_runs_needs_case_read(repo):
+    with pytest.raises(PermissionDenied):
+        reports.list_committed_runs(OTHER_REV, CASE)
+
+
+@pytest.mark.parametrize("actor,status,finalized,expected", [
+    (REV, "IN_REVIEW", False, True),
+    (REV, "IN_REVIEW", True, False),   # 확정 뒤에는 못 고침
+    (REV, "ASSIGNED", False, False),   # 검토 중이 아님
+    (OTHER_REV, "IN_REVIEW", False, False),
+    (REG, "IN_REVIEW", False, False),
+    (ADMIN, "IN_REVIEW", False, False),
+])
+def test_can_write(actor, status, finalized, expected):
+    case = {"case_id": CASE, "registered_by": REG.uid, "assignee_uid": REV.uid, "status": status}
+    report = {"finalized_at": T0 if finalized else None}
+    assert reports.can_write(actor, case, report) is expected
+
+
+def test_run_label_skips_missing_values():
+    assert reports.run_label({"_id": "abcdef1234", "algorithm": "A1", "version": "0.1",
+                              "image_id": "IMG-1", "created_at": T0}) == \
+        "abcdef12 · A1 0.1 · IMG-1 · 2026-12-03 10:00"
+    assert reports.run_label({"_id": "abcdef1234"}) == "abcdef12"
+
+
+def test_markdown_has_disclaimer_findings_runs_and_references(repo):
+    reports.save_draft(REV, CASE, "경계가 불규칙함", ["run-b"], ["IMG-ref-1"])
+    case = repo.get("cases", CASE)
+    md = reports.to_markdown(case, reports.get_report(REV, CASE), reports.list_committed_runs(REV, CASE))
+    assert md.startswith(f"# 요약 리포트 {CASE}\n")
+    assert reports.DISCLAIMER in md
+    assert "- 부위: 몸통" in md and "- 케이스 상태: 검토 중" in md and "초안 v1" in md
+    assert "## 소견\n\n경계가 불규칙함\n" in md
+    assert "- run-b · A1 0.1 · IMG-1 · 2026-12-03 10:00" in md
+    assert "## 참고 사례\n\n- IMG-ref-1\n" in md
+
+
+def test_markdown_empty_and_finalized(repo):
+    case = repo.get("cases", CASE)
+    md = reports.to_markdown(case, reports.get_report(REV, CASE))
+    assert "아직 저장하지 않음" in md and "(아직 작성하지 않음)" in md
+    assert md.count("- 없음") == 2
+
+    reports.save_draft(REV, CASE, "소견", [], [])
+    finalize(repo)
+    md = reports.to_markdown(case, reports.get_report(REV, CASE))
+    assert f"- 리포트: 확정 (2026-12-03 10:00, {REV.uid})" in md
+
+
+# ── 화면 (AppTest) ─────────────────────────────────────────────
+
+def open_page(actor=REV, case_id=CASE) -> AppTest:
+    at = AppTest.from_file(PAGE, default_timeout=20)
+    if actor is not None:
+        at.session_state["auth.actor"] = actor
+    if case_id:
+        at.query_params["case_id"] = case_id
+    return at.run()
+
+
+def button(at, label):
+    return next(b for b in at.button if b.label == label)
+
+
+def multiselect(at, label):
+    return next(m for m in at.multiselect if m.label.startswith(label))
+
+
+def test_needs_login(repo):
+    at = open_page(actor=None)
+    assert any("로그인" in w.value for w in at.warning)
+
+
+def test_without_case_id_asks_for_it(repo):
+    at = open_page(case_id=None)
+    assert not at.exception
+    assert at.text_input[0].label == "케이스 ID"
+    at.text_input[0].input(CASE)
+    button(at, "리포트 열기").click().run()
+    assert at.query_params["case_id"] == CASE
+    assert at.title[0].value == "리포트" and not at.exception
+
+
+def test_assigned_reviewer_writes_and_saves(repo):
+    at = open_page()
+    assert not at.exception
+    assert multiselect(at, "사용한 처리 이력").options == [  # committed만, 표시명은 run_label
+        "run-a · IMG-1", "run-b · A1 0.1 · IMG-1 · 2026-12-03 10:00"]
+    at.text_area[0].input("경계가 불규칙함")
+    multiselect(at, "사용한 처리 이력").select("run-b")
+    at.button[0].click().run()  # 폼 제출 "초안 저장"
+    assert not at.exception and not at.error
+    saved = repo.get("reports", CASE)
+    assert saved["findings"] == "경계가 불규칙함" and saved["used_run_ids"] == ["run-b"]
+    assert any("초안 v1" in c.value for c in at.caption)
+
+
+def test_registrar_reads_only(repo):
+    reports.save_draft(REV, CASE, "소견 본문", [], ["IMG-ref-1"])
+    at = open_page(REG)
+    assert not at.exception
+    assert len(at.text_area) == 0 and len(at.multiselect) == 0
+    texts = [t.value for t in at.text]
+    assert "소견 본문" in texts and "- IMG-ref-1" in texts
+    assert any("배정된 검토자" in c.value for c in at.caption)
+
+
+def test_reviewer_cannot_write_when_not_in_review(repo):
+    set_status(repo, "ASSIGNED")
+    at = open_page()
+    assert len(at.text_area) == 0
+
+
+def test_finalized_report_is_read_only(repo):
+    reports.save_draft(REV, CASE, "확정할 소견", [], [])
+    finalize(repo)
+    at = open_page()
+    assert len(at.text_area) == 0
+    assert any("확정된 리포트" in s.value for s in at.success)
+
+
+def test_other_reviewer_sees_permission_error(repo):
+    at = open_page(OTHER_REV)
+    assert any("배정된 검토자" in e.value for e in at.error)
+    assert len(at.text_area) == 0
+
+
+def test_unknown_case_shows_error(repo):
+    at = open_page(case_id="MC-9999")
+    assert any("찾을 수 없습니다" in e.value for e in at.error)

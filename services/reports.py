@@ -1,6 +1,7 @@
 """요약 리포트 (FR-12). 담당: 팀원 1 (11/29 #34에서 팀원 2 → 팀원 1로 재배정).
 
 - save_draft, get_report (#34 1단계, PR #57)
+- list_committed_runs, can_write, run_label, to_markdown: P7 리포트 화면용 (#34)
 - finalize(tx, ...), reopen(tx, ...) (#64): review.transition()의 T4·T6 트랜잭션 안에서만 부른다.
   리포트 확정·잠금·이전 판 보존 규칙을 이 파일 한 곳에 둔다. 저장소 읽기·쓰기만 하고 audit.log()는 부르지 않는다.
 
@@ -14,11 +15,12 @@
 import logging
 import uuid
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from repositories.base import Repository
-from services import audit, permissions
+from services import audit, cases, permissions
 from services.errors import NotFound, ValidationError
-from services.types import Actor, Status
+from services.types import STATUS_LABELS, Actor, Status
 
 COLLECTION = "reports"
 MAX_FINDINGS = 5000  # 글자 수
@@ -169,3 +171,82 @@ def get_report(actor: Actor, case_id: str) -> dict:
     permissions.require(actor, "case.read", case)
     report = repo.get(COLLECTION, case_id)
     return _empty(case_id) if report is None else {**_empty(case_id), **report}
+
+
+# ── P7 리포트 화면용 (#34) ─────────────────────────────────────────
+
+KST = ZoneInfo("Asia/Seoul")
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+# ui.common.BANNER와 같은 문장. 다운로드한 파일에도 남도록 Markdown 첫머리에 넣는다.
+DISCLAIMER = "교육용 모의 케이스 · 진단용 아님 · 데이터: ISIC 2020 Challenge Dataset (CC BY-NC)"
+
+
+def list_committed_runs(actor: Actor, case_id: str) -> list[dict]:
+    """리포트에 넣을 수 있는 이 케이스의 처리 이력 (state == "committed"), 오래된 것부터.
+
+    processing.list_runs(image_id)(팀원 3)는 영상별이라, P7은 케이스 전체를 여기서 읽는다.
+    save_draft()가 받는 used_run_ids와 같은 조건이다. 각 문서에는 query()가 붙인 "_id"(run_id)가 있다.
+    """
+    repo = _get_repo()
+    case = _load_case(repo, case_id)
+    permissions.require(actor, "case.read", case)
+    runs = repo.query("processing_runs", where=[("case_id", "==", case_id),
+                                                ("state", "==", "committed")])
+    return sorted(runs, key=lambda r: (r.get("created_at") or _EPOCH, r["_id"]))
+
+
+def can_write(actor: Actor, case: dict, report: dict) -> bool:
+    """화면에서 입력 칸을 보일지 (note.write 허용 + 확정 전). 실제 거부는 save_draft()가 한다."""
+    return (permissions._deny_reason(actor, "note.write", case) is None
+            and report.get("finalized_at") is None)
+
+
+def format_kst(dt: datetime | None) -> str:
+    return dt.astimezone(KST).strftime("%Y-%m-%d %H:%M") if dt else ""
+
+
+def run_label(run: dict) -> str:
+    """처리 이력 한 줄: run_id 앞 8자리 · 알고리즘 버전 · 영상 · 시각 (없는 값은 뺀다)."""
+    algo = " ".join(str(run[k]) for k in ("algorithm", "version") if run.get(k))
+    parts = [run.get("_id", "")[:8], algo, run.get("image_id") or "", format_kst(run.get("created_at"))]
+    return " · ".join(p for p in parts if p)
+
+
+def to_markdown(case: dict, report: dict, runs: list[dict] | None = None) -> str:
+    """다운로드용 Markdown (저장된 리포트 기준). runs는 used_run_ids를 설명할 처리 이력 문서들."""
+    case_id = report.get("case_id") or case.get("case_id", "")
+    by_id = {r["_id"]: r for r in runs or []}
+    status = case.get("status", "")
+    try:
+        status_text = STATUS_LABELS[Status(status)]
+    except ValueError:
+        status_text = status
+    if report.get("finalized_at"):
+        state = f"확정 ({format_kst(report['finalized_at'])}, {report.get('finalized_by') or ''})"
+    elif report.get("version"):
+        state = f"초안 v{report['version']} ({format_kst(report.get('updated_at'))} 저장)"
+    else:
+        state = "아직 저장하지 않음"
+
+    lines = [
+        f"# 요약 리포트 {case_id}",
+        "",
+        f"> {DISCLAIMER}",
+        "",
+        f"- 검사 구분: {cases.EXAM_TYPES.get(case.get('exam_type'), case.get('exam_type') or '')}",
+        f"- 부위: {cases.body_site_label(case.get('body_site'))}",
+        f"- 케이스 상태: {status_text}",
+        f"- 리포트: {state}",
+        "",
+        "## 소견",
+        "",
+        (report.get("findings") or "").strip() or "(아직 작성하지 않음)",
+        "",
+        "## 사용한 처리 이력",
+        "",
+    ]
+    used = report.get("used_run_ids") or []
+    lines += [f"- {run_label(by_id[r]) if r in by_id else r}" for r in used] or ["- 없음"]
+    lines += ["", "## 참고 사례", ""]
+    lines += [f"- {i}" for i in report.get("reference_image_ids") or []] or ["- 없음"]
+    return "\n".join(lines) + "\n"
