@@ -20,7 +20,7 @@ from PIL import Image
 
 from repositories.memory_repo import MemoryRepository
 from scripts import backup, reconcile, seed_demo
-from services import audit, cases, images
+from services import audit, cases, images, reports, review
 from services.types import Actor
 from storage import files
 from ui import case_register
@@ -36,8 +36,11 @@ def png(n: int) -> bytes:
     return buf.getvalue()
 
 
+SERVICES = (cases, images, audit, review, reports)
+
+
 def configure(repo):
-    for module in (cases, images, audit):
+    for module in SERVICES:
         module.configure(repo)
 
 
@@ -47,7 +50,7 @@ def repo(tmp_path, monkeypatch):
     r = MemoryRepository()
     configure(r)
     yield r
-    for module in (cases, images, audit):
+    for module in SERVICES:
         module.configure(None)
 
 
@@ -135,11 +138,16 @@ def test_full_demo_seed_is_consistent(repo, tmp_path):
             n += 1
             (photos / f"{img['name']}.png").write_bytes(png(n))
 
+    for role, uid in UIDS.items():  # create_users.py가 만드는 사용자 (T1은 활성 reviewer에게만 배정)
+        repo.create("users", uid, {"email": seed_demo.EMAILS[role], "role": role, "active": True})
     seed_demo.seed(repo, UIDS, images_dir=photos)
 
     rep = report(repo)
     assert reconcile.problem_count(rep) == 0 and warnings(rep) == 0
     assert len(repo.query("images")) == n == 204
+    # 상태 변경도 review.transition()으로 들어갔다 (#80): 접수 5 · 배정 5 · 검토 중 10
+    statuses = [c["status"] for c in repo.query("cases")]
+    assert statuses.count("RECEIVED") == 5 and statuses.count("IN_REVIEW") == 10
 
 
 def test_backup_and_restore_stay_consistent(repo, tmp_path, monkeypatch):

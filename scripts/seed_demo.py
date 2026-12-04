@@ -31,7 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from repositories.base import Repository  # noqa: E402
-from services import cases, images  # noqa: E402
+from services import cases, images, reports, review  # noqa: E402
 from services.types import Actor, Status  # noqa: E402
 
 SUBSET_CSV = ROOT / "data_manifest" / "subset.csv"
@@ -41,18 +41,6 @@ KST = ZoneInfo("Asia/Seoul")
 N_CASES = 20
 EXAM_TYPE = "dermoscopy"  # ISIC 2020은 모두 피부경 영상
 IMAGE_EXTS = (".dcm", ".png", ".jpg", ".jpeg")
-
-# 케이스 번호 → 목표 상태와 거쳐 갈 단계
-PATH = {
-    Status.RECEIVED: [],
-    Status.ASSIGNED: [(Status.RECEIVED, Status.ASSIGNED, "admin", "시연 데이터: 배정")],
-    Status.IN_REVIEW: [(Status.RECEIVED, Status.ASSIGNED, "admin", "시연 데이터: 배정"),
-                       (Status.ASSIGNED, Status.IN_REVIEW, "reviewer", "시연 데이터: 검토 시작")],
-    Status.DONE: [(Status.RECEIVED, Status.ASSIGNED, "admin", "시연 데이터: 배정"),
-                  (Status.ASSIGNED, Status.IN_REVIEW, "reviewer", "시연 데이터: 검토 시작"),
-                  (Status.IN_REVIEW, Status.DONE, "reviewer", "시연 데이터: 검토 완료")],
-}
-
 
 def target_status(n: int) -> Status:
     """1~5 접수, 6~10 배정, 11~15 검토 중, 16~20 완료."""
@@ -111,13 +99,23 @@ def find_uids(repo: Repository) -> dict[str, str]:
     return uids
 
 
+# 시연 데이터 사유 (events·감사 로그에 남음)
+REASON_ASSIGN = "시연 데이터: 배정"
+REASON_START = "시연 데이터: 검토 시작"
+DEMO_FINDINGS = "시연용 소견 초안입니다. 처리 이력을 붙인 뒤 완료합니다."
+
+
 def seed(repo: Repository, uids: dict[str, str], plan: list[dict] | None = None,
          now: datetime | None = None, images_dir: Path | None = None,
          progress=None) -> list[str]:
     """케이스 20개를 만든다. 반환: case_id 목록.
 
-    cases·images·audit에 configure(repo)가 되어 있어야 한다 (CLI는 bootstrap.configure_services).
-    images_dir가 None이면 영상 없이 케이스만 만든다 (로컬 모드·테스트용).
+    상태 변경은 앱과 같이 review.transition()으로 한다 (#80). 그래서
+    - 영상이 있어야 배정된다 (T1 조건). images_dir가 None이면 모든 케이스가 접수 상태로 남는다.
+    - 배정할 검토자가 users에 활성 reviewer로 있어야 한다 (create_users.py가 만든다).
+    - 완료 예정 케이스(16-20번)는 검토 시작 뒤 소견 초안까지 저장하고 검토 중으로 둔다.
+      완료(T4)에는 처리 이력이 필요한데 processing.run()이 아직 없어서다 (팀원 3).
+    cases·images·review·reports·audit에 configure(repo)가 되어 있어야 한다 (CLI는 bootstrap.configure_services).
     """
     if repo.query("cases", limit=1):
         raise SystemExit("이미 케이스가 있습니다. 빈 DB에서만 실행하세요 (두 번 넣으면 번호가 이어짐).")
@@ -144,21 +142,29 @@ def seed(repo: Repository, uids: dict[str, str], plan: list[dict] | None = None,
         # 등록일을 지난 20일에 하루씩 나눈다 (P2 등록일 필터 시연용). 1번이 가장 오래됨.
         day = today - timedelta(days=N_CASES - no + 1)
         at = datetime.combine(day, time(10, 0), tzinfo=KST).astimezone(timezone.utc)
-        fields: dict = {"registered_at": at}
+        repo.update("cases", case_id, {"registered_at": at})
 
-        version = 1
-        for i, (src, dst, role, reason) in enumerate(PATH[item["status"]], start=1):
-            event_at = at + timedelta(hours=i)
-            repo.create(f"cases/{case_id}/events", f"seed-{i}", {
-                "from_status": src.value, "to_status": dst.value,
-                "actor_uid": actors[role].uid, "reason": reason, "at": event_at})
-            version += 1
-            if dst == Status.ASSIGNED:
-                fields["assignee_uid"] = actors["reviewer"].uid
-        fields.update(status=item["status"].value, version=version)
-        repo.update("cases", case_id, fields)
+        if files:
+            _advance(repo, case_id, item["status"], actors)
         created.append(case_id)
     return created
+
+
+def _advance(repo: Repository, case_id: str, target: Status, actors: dict[str, Actor]) -> None:
+    """목표 상태까지 review.transition()으로 옮긴다 (T1 배정 → T2 검토 시작)."""
+    if target == Status.RECEIVED:
+        return
+    admin, reviewer = actors["admin"], actors["reviewer"]
+    version = repo.get("cases", case_id)["version"]
+    version = review.transition(admin, case_id, Status.ASSIGNED, version, REASON_ASSIGN,
+                                assignee_uid=reviewer.uid)
+    if target == Status.ASSIGNED:
+        return
+    review.transition(reviewer, case_id, Status.IN_REVIEW, version, REASON_START)
+    if target == Status.DONE:
+        reports.save_draft(reviewer, case_id, DEMO_FINDINGS, [], [])
+        # TODO(#80): processing.run()이 생기면 영상 1장을 처리하고
+        #            review.transition(reviewer, case_id, Status.DONE, 새 version)으로 완료한다.
 
 
 def main() -> None:
@@ -174,7 +180,7 @@ def main() -> None:
         find_image_files(plan, images_dir)  # 사진이 다 있는지 DB에 쓰기 전에 확인
         print(f"사진 폴더 확인: {images_dir} ({sum(len(p['images']) for p in plan)}장)")
     else:
-        print("--images-dir가 없어서 영상 없이 케이스만 넣습니다.")
+        print("--images-dir가 없어서 영상 없이 케이스만 넣습니다. 영상이 없으면 배정할 수 없어 모두 접수 상태로 남습니다.")
     from repositories.firestore_repo import FirestoreRepository  # .env의 키로 연결 (#53)
     from services import bootstrap
 
@@ -190,6 +196,11 @@ def main() -> None:
     created = seed(repo, uids, plan, images_dir=images_dir,
                    progress=lambda cid, n: print(f"  {cid} 영상 {n}장", flush=True))
     print(f"완료: {created[0]} ~ {created[-1]} ({len(created)}개)")
+    done_planned = [c for c, item in zip(created, plan) if item["status"] == Status.DONE]
+    if images_dir is not None and done_planned:
+        print(f"안내: 완료 예정 {len(done_planned)}개({done_planned[0]} - {done_planned[-1]})는 "
+              "검토 중 + 소견 초안까지 넣었습니다. 완료에는 처리 이력이 필요해서 "
+              "processing.run()이 생긴 뒤 마무리합니다 (Issue #80).")
 
 
 if __name__ == "__main__":
