@@ -1,7 +1,8 @@
 """scripts/seed_demo.py 테스트. 저장소는 MemoryRepository, CSV는 진짜 data_manifest/subset.csv.
 
 영상은 pytest 임시 폴더에 작은 PNG를 만들어 올린다 (파일 이름만 ISIC 이름).
-진짜 ISIC DICOM 확인은 DEMO_IMAGES_DIR 환경 변수가 있을 때만 돈다 (사진은 저장소에 없음, Issue #54 남은 확인).
+상태 변경은 review.transition()으로 하므로(#80) 상태를 보는 시험은 영상과 사용자 문서(staff)가 필요하다.
+진짜 ISIC DICOM 확인은 DEMO_IMAGES_DIR 환경 변수가 있을 때만 돈다 (사진은 저장소에 없음, Issue #54).
 """
 import os
 from collections import Counter
@@ -14,24 +15,31 @@ from PIL import Image
 
 from repositories.memory_repo import MemoryRepository
 from scripts import seed_demo
-from services import audit, cases, images
+from services import audit, cases, images, reports, review
+from services.types import Actor
 from storage import files
 
 NOW = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)  # 한국 12/1 12시
 UIDS = {"registrar": "u-reg", "reviewer": "u-rev", "admin": "u-adm"}
+SERVICES = (cases, audit, images, review, reports)
 
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     r = MemoryRepository()
-    cases.configure(r)
-    audit.configure(r)
-    images.configure(r)
+    for service in SERVICES:
+        service.configure(r)
     yield r
-    cases.configure(None)
-    audit.configure(None)
-    images.configure(None)
+    for service in SERVICES:
+        service.configure(None)
+
+
+@pytest.fixture
+def staff(repo):
+    """create_users.py가 만드는 사용자 문서 (T1은 활성 reviewer에게만 배정)."""
+    for role, uid in UIDS.items():
+        repo.create("users", uid, {"email": seed_demo.EMAILS[role], "role": role, "active": True})
 
 
 @pytest.fixture
@@ -49,6 +57,12 @@ def photo_dir(tmp_path):
     return folder
 
 
+@pytest.fixture
+def seeded(repo, staff, photo_dir):
+    seed_demo.seed(repo, UIDS, now=NOW, images_dir=photo_dir)
+    return repo
+
+
 def all_cases(repo):
     return repo.query("cases", order_by=[("case_id", "asc")])
 
@@ -64,30 +78,51 @@ def test_plan_from_subset_csv():
         "RECEIVED": 5, "ASSIGNED": 5, "IN_REVIEW": 5, "DONE": 5}
 
 
-def test_seed_makes_20_cases(repo):
-    created = seed_demo.seed(repo, UIDS, now=NOW)
+# ---------- 상태 (review.transition) ----------
+
+def test_seed_makes_20_cases(repo, staff, photo_dir):
+    created = seed_demo.seed(repo, UIDS, now=NOW, images_dir=photo_dir)
     assert created == [f"MC-{n:04d}" for n in range(1, 21)]
     rows = all_cases(repo)
-    assert Counter(c["status"] for c in rows) == {"RECEIVED": 5, "ASSIGNED": 5, "IN_REVIEW": 5, "DONE": 5}
+    # 완료 예정 5개는 처리 이력이 생길 때까지 검토 중 (#80)
+    assert Counter(c["status"] for c in rows) == {"RECEIVED": 5, "ASSIGNED": 5, "IN_REVIEW": 10}
     assert all(c["registered_by"] == "u-reg" and c["exam_type"] == "dermoscopy" for c in rows)
 
 
-def test_assignee_and_version(repo):
-    seed_demo.seed(repo, UIDS, now=NOW)
-    by_id = {c["case_id"]: c for c in all_cases(repo)}
+def test_assignee_and_version(seeded):
+    by_id = {c["case_id"]: c for c in all_cases(seeded)}
     assert by_id["MC-0001"]["assignee_uid"] is None and by_id["MC-0001"]["version"] == 1
     assert by_id["MC-0006"]["assignee_uid"] == "u-rev" and by_id["MC-0006"]["version"] == 2
-    assert by_id["MC-0011"]["version"] == 3
-    assert by_id["MC-0020"]["status"] == "DONE" and by_id["MC-0020"]["version"] == 4
+    assert by_id["MC-0011"]["status"] == "IN_REVIEW" and by_id["MC-0011"]["version"] == 3
+    assert by_id["MC-0016"]["status"] == "IN_REVIEW" and by_id["MC-0016"]["version"] == 3
 
 
-def test_events_follow_status_path(repo):
+def test_events_come_from_transition(seeded):
+    assert seeded.query("cases/MC-0001/events") == []
+    events = sorted(seeded.query("cases/MC-0011/events"), key=lambda e: e["transition"])
+    assert [(e["transition"], e["from_status"], e["to_status"], e["actor_uid"]) for e in events] == [
+        ("T1", "RECEIVED", "ASSIGNED", "u-adm"), ("T2", "ASSIGNED", "IN_REVIEW", "u-rev")]
+    assert events[0]["to_assignee"] == "u-rev"
+    assert events[0]["reason"] == seed_demo.REASON_ASSIGN
+
+
+def test_done_cases_get_draft_findings(seeded):
+    """완료 예정(16-20번)은 소견 초안까지 저장, 확정은 아직 안 함."""
+    for n in range(16, 21):
+        report = seeded.get("reports", f"MC-{n:04d}")
+        assert report["findings"].strip(), n
+        assert report.get("finalized_at") is None, n
+    for n in range(11, 16):  # 검토 중 예정은 리포트 없음
+        assert seeded.get("reports", f"MC-{n:04d}") is None, n
+
+
+def test_without_images_all_stay_received(repo):
+    """영상이 없으면 배정할 수 없다 (T1 조건) → 모두 접수, 이벤트 없음."""
     seed_demo.seed(repo, UIDS, now=NOW)
-    assert repo.query("cases/MC-0001/events") == []
-    events = repo.query("cases/MC-0016/events", order_by=[("at", "asc")])
-    assert [(e["from_status"], e["to_status"]) for e in events] == [
-        ("RECEIVED", "ASSIGNED"), ("ASSIGNED", "IN_REVIEW"), ("IN_REVIEW", "DONE")]
-    assert [e["actor_uid"] for e in events] == ["u-adm", "u-rev", "u-rev"]
+    rows = all_cases(repo)
+    assert repo.query("images") == []
+    assert all(c["status"] == "RECEIVED" and c["version"] == 1 and c["image_count"] == 0 for c in rows)
+    assert all(repo.query(f"cases/{c['case_id']}/events") == [] for c in rows)
 
 
 def test_registered_dates_spread_over_past_days(repo):
@@ -97,11 +132,9 @@ def test_registered_dates_spread_over_past_days(repo):
     assert len(set(days)) == 20
 
 
-def test_search_works_on_seeded_data(repo):
-    seed_demo.seed(repo, UIDS, now=NOW)
-    from services.types import Actor
+def test_search_works_on_seeded_data(seeded):
     found, _ = cases.search_cases(Actor(uid="u-rev", role="reviewer"), {})
-    assert len(found) == 15  # 배정·검토 중·완료
+    assert len(found) == 15  # 배정 5 + 검토 중 10
 
 
 def test_refuses_second_run(repo):
@@ -124,7 +157,7 @@ def test_find_uids_stops_when_missing(repo):
 
 # ---------- 영상 ----------
 
-def test_seed_uploads_images_with_isic_labels(repo, photo_dir):
+def test_seed_uploads_images_with_isic_labels(repo, staff, photo_dir):
     plan = seed_demo.load_plan()
     seed_demo.seed(repo, UIDS, plan, now=NOW, images_dir=photo_dir)
 
@@ -144,10 +177,9 @@ def test_seed_uploads_images_with_isic_labels(repo, photo_dir):
     assert doc["uploaded_by"] == "u-reg"
 
 
-def test_images_go_in_before_assignment(repo, photo_dir):
-    """배정·검토 중·완료 케이스에도 영상이 있다 = 접수 상태일 때 먼저 올렸다."""
-    seed_demo.seed(repo, UIDS, now=NOW, images_dir=photo_dir)
-    for case in all_cases(repo):
+def test_images_go_in_before_assignment(seeded):
+    """배정·검토 중 케이스에도 영상이 있다 = 접수 상태일 때 먼저 올렸다."""
+    for case in all_cases(seeded):
         assert case["image_count"] >= 8, case["case_id"]
 
 
@@ -160,16 +192,10 @@ def test_missing_photo_stops_before_writing(repo, photo_dir):
     assert repo.query("images") == []
 
 
-def test_without_images_dir_makes_cases_only(repo):
-    seed_demo.seed(repo, UIDS, now=NOW)
-    assert repo.query("images") == []
-    assert all(c["image_count"] == 0 for c in all_cases(repo))
-
-
 @pytest.mark.skipif(not os.getenv("DEMO_IMAGES_DIR"), reason="진짜 ISIC 사진 폴더(DEMO_IMAGES_DIR)가 있을 때만")
 def test_real_isic_dicom_first_case(repo):
     """Issue #54 남은 확인: 진짜 ISIC DICOM을 upload_image()로 올려 originals·previews·문서·image_count 확인."""
-    plan = seed_demo.load_plan()[:1]  # 1번 케이스 (8-12장)
+    plan = seed_demo.load_plan()[:1]  # 1번 케이스 (8-12장, 접수 상태)
     seed_demo.seed(repo, UIDS, plan, now=NOW, images_dir=Path(os.environ["DEMO_IMAGES_DIR"]).expanduser())
 
     docs = repo.query("images")
