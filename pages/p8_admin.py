@@ -1,16 +1,19 @@
 """P8 관리 (FR-08·14, 계획서 9장). 담당: 팀원 1.
 
-지금(#48): 사용자 역할 변경, 감사 로그 조회.
-배정·재배정·재오픈은 팀원 4의 review.transition()(#31) 이후 #30에서 붙인다.
-권한은 서비스가 확인한다(user.manage, audit.read). 메뉴를 숨기는 것은 편의일 뿐이다.
+#48: 사용자 역할 변경, 감사 로그 조회.
+#30: 배정(T1)·재배정(T7)·재오픈(T6). admin.assign/reopen → review.transition().
+  케이스 목록은 cases.search_cases()로 읽고, 그때의 version을 넘긴다. 다른 사용자가 먼저 바꿨으면
+  (ConcurrentUpdate) 안내를 남기고 화면을 새로 읽는다.
+권한은 서비스가 확인한다(user.manage, audit.read, case.assign, case.reopen). 메뉴를 숨기는 것은 편의일 뿐이다.
 """
 from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from services import admin, audit
+from services import admin, audit, cases
+from services.errors import ConcurrentUpdate
 from services.permissions import ACTIONS
-from services.types import ROLE_LABELS, ROLES
+from services.types import ROLE_LABELS, ROLES, Status
 from ui.common import require_actor, show_error
 
 KST = ZoneInfo("Asia/Seoul")
@@ -99,5 +102,102 @@ with tab_audit:
     b3.caption(f"{len(cursors)}쪽 · 한 쪽에 {PAGE_SIZE}건 · 최신순")
 
 # ── 배정 · 재오픈 ─────────────────────────────────────────
+NOTICE = "admin.assign_notice"
+SEEN = "admin.assign_seen_versions"  # 지난 화면에 보여 준 케이스별 version
+
+
+def cases_in(status: Status) -> list[dict]:
+    """그 상태의 케이스 전부 (최근 등록순). 각 문서의 version이 화면을 연 시점의 값이다."""
+    found, cursor = [], None
+    while True:
+        rows, cursor = cases.search_cases(actor, {"status": status.value},
+                                          page_size=cases.MAX_PAGE_SIZE, cursor=cursor)
+        found += rows
+        if cursor is None:
+            return found
+
+
+def run_transition(fn, done_message: str) -> None:
+    """admin.assign/reopen 호출. 충돌이면 안내를 남기고 새로 읽는다."""
+    try:
+        fn()
+    except ConcurrentUpdate as e:
+        st.session_state[NOTICE] = e.message
+        st.rerun()
+    except Exception as e:
+        show_error(e)
+    else:
+        st.toast(done_message)
+        st.rerun()
+
+
 with tab_assign:
-    st.info("준비 중 · 담당자 배정·재배정·재오픈은 팀원 4의 review.transition()(#31)이 나온 뒤 #30에서 붙입니다.")
+    if NOTICE in st.session_state:
+        st.warning(st.session_state.pop(NOTICE) + " (목록을 새로 읽었습니다)")
+    # 폼을 제출하면 스크립트가 처음부터 다시 돌아 케이스를 새로 읽는다. 사용자가 본 것은 지난 화면이므로
+    # 제출에는 지난 화면의 version을 넘겨야 그 사이 바뀐 것을 ConcurrentUpdate로 잡을 수 있다.
+    seen: dict = st.session_state.get(SEEN, {})
+    try:
+        reviewers = {u["uid"]: u for u in admin.list_active_reviewers(actor)}
+        received, assigned, done = (cases_in(s) for s in (Status.RECEIVED, Status.ASSIGNED, Status.DONE))
+    except Exception as e:
+        show_error(e)
+        st.stop()
+    st.session_state[SEEN] = {c["case_id"]: c["version"] for c in (*received, *assigned, *done)}
+
+    def version_seen(cid: str) -> int:
+        return seen.get(cid, st.session_state[SEEN][cid])
+
+    def reviewer_label(uid) -> str:
+        u = reviewers.get(uid)
+        return f"{u['display_name'] or u['email']} ({u['email']})" if u else (uid or "(없음)")
+
+    def case_label(c: dict) -> str:
+        return f"{c['case_id']} · {cases.body_site_label(c.get('body_site'))}"
+
+    if not reviewers:
+        st.warning("활성 검토자가 없습니다. 사용자 역할 탭에서 검토자를 먼저 지정하세요.")
+
+    st.subheader("배정 (접수 → 배정)")
+    if not received:
+        st.caption("접수 상태인 케이스가 없습니다.")
+    elif reviewers:
+        with st.form("admin.assign_form"):
+            by_id = {c["case_id"]: c for c in received}
+            cid = st.selectbox("케이스", list(by_id), format_func=lambda i: case_label(by_id[i]))
+            rid = st.selectbox("검토자", list(reviewers), format_func=reviewer_label)
+            reason = st.text_input("메모 (선택)")
+            if st.form_submit_button("배정"):
+                run_transition(lambda: admin.assign(actor, cid, rid, reason,
+                                                    expected_version=version_seen(cid)),
+                               f"{cid} → {reviewer_label(rid)} 배정")
+
+    st.subheader("재배정 (배정 상태만)")
+    if not assigned:
+        st.caption("배정 상태인 케이스가 없습니다.")
+    elif reviewers:
+        with st.form("admin.reassign_form"):
+            by_id = {c["case_id"]: c for c in assigned}
+            cid = st.selectbox("케이스", list(by_id),
+                               format_func=lambda i: f"{case_label(by_id[i])} · 지금 "
+                                                     f"{reviewer_label(by_id[i].get('assignee_uid'))}")
+            rid = st.selectbox("새 검토자", list(reviewers), format_func=reviewer_label)
+            reason = st.text_input("재배정 사유 (필수)")
+            if st.form_submit_button("재배정"):
+                run_transition(lambda: admin.assign(actor, cid, rid, reason,
+                                                    expected_version=version_seen(cid)),
+                               f"{cid} → {reviewer_label(rid)} 재배정")
+
+    st.subheader("재오픈 (완료 → 검토 중)")
+    if not done:
+        st.caption("완료 상태인 케이스가 없습니다.")
+    else:
+        with st.form("admin.reopen_form"):
+            by_id = {c["case_id"]: c for c in done}
+            cid = st.selectbox("케이스", list(by_id), format_func=lambda i: case_label(by_id[i]))
+            reason = st.text_input("재오픈 사유 (필수)")
+            if st.form_submit_button("재오픈"):
+                run_transition(lambda: admin.reopen(actor, cid, reason,
+                                                    expected_version=version_seen(cid)),
+                               f"{cid} 재오픈 (검토 중)")
+    st.caption("사유·검토자·상태 조건은 서비스가 다시 확인합니다. 배정 이력은 케이스 이벤트와 감사 로그에 남습니다.")

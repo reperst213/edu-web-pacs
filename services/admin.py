@@ -1,8 +1,13 @@
 """관리자 기능 (FR-08). 담당: 팀원 1.
 
-- 지금(#48): 사용자 목록 list_users, 역할 변경 set_role
-- 다음(#30): 배정(T1)·재배정(T7)·재오픈(T6). 팀원 4의 review.transition()(#31)이 나온 뒤
-  내부에서 transition()을 호출한다. status 필드를 직접 쓰지 않는다 (계획서 18.3).
+- #48: 사용자 목록 list_users, 역할 변경 set_role
+- #30: 배정(T1)·재배정(T7)·재오픈(T6), 배정 화면용 list_active_reviewers.
+  상태는 review.transition() 하나로만 바꾼다 (status 필드를 직접 쓰지 않음, 계획서 18.3).
+  권한·version·사유·검토자 검사와 감사 로그(allow/deny)는 transition()이 한다.
+  expected_version은 화면이 케이스를 읽을 때의 version (다르면 ConcurrentUpdate).
+  transition()은 도착 상태만 받으므로, 다른 전이(→ 배정 T5, → 검토 중 T2)로 새지 않게
+  먼저 require()로 관리자 권한을, 이어서 지금 상태(배정: 접수·배정, 재오픈: 완료)를 확인한다.
+  상태가 그 사이 바뀌었으면 version도 바뀌어 transition()이 ConcurrentUpdate로 막는다.
 
 규칙: 맨 먼저 require(), 저장이 끝까지 성공한 뒤 audit.log(..., "allow"), 조회는 기록하지 않는다.
 저장소는 앱 시작 시 configure(repo) (services.bootstrap이 넣어 준다).
@@ -10,9 +15,9 @@
 import logging
 
 from repositories.base import Repository
-from services import audit, permissions
-from services.errors import NotFound, ValidationError
-from services.types import ROLE_LABELS, ROLES, Actor, Role
+from services import audit, permissions, review
+from services.errors import InvalidTransition, NotFound, ValidationError
+from services.types import ROLE_LABELS, ROLES, STATUS_LABELS, Actor, Role, Status
 
 USERS = "users"
 logger = logging.getLogger("dermapacs")
@@ -31,13 +36,37 @@ def _get_repo() -> Repository:
     return _repo
 
 
-def assign(actor: Actor, case_id: str, reviewer_uid: str, reason: str = "") -> int:
-    """반환: 새 version."""
-    raise NotImplementedError("팀원 1 · #30 (review.transition() #31 이후)")
+def _check_from(actor: Actor, case_id: str, action: str, allowed: tuple[Status, ...]) -> None:
+    """관리자 권한(맨 먼저 require) + 지금 상태가 이 기능의 출발 상태인지."""
+    case = _get_repo().get("cases", case_id)
+    if case is None:
+        raise NotFound(f"케이스 {case_id}를 찾을 수 없습니다.")
+    permissions.require(actor, action, case)
+    if case.get("status") not in {s.value for s in allowed}:
+        names = "·".join(STATUS_LABELS[s] for s in allowed)
+        raise InvalidTransition(f"'{names}' 상태인 케이스에서만 할 수 있습니다.")
 
 
-def reopen(actor: Actor, case_id: str, reason: str) -> int:
-    raise NotImplementedError("팀원 1 · #30 (review.transition() #31 이후)")
+def assign(actor: Actor, case_id: str, reviewer_uid: str, reason: str = "", *,
+           expected_version: int) -> int:
+    """배정(T1, 접수 → 배정) 또는 재배정(T7, 배정 → 배정, 사유 필수). 반환: 새 version.
+
+    어느 쪽인지는 케이스의 지금 상태로 transition()이 정한다.
+    """
+    _check_from(actor, case_id, "case.assign", (Status.RECEIVED, Status.ASSIGNED))
+    return review.transition(actor, case_id, Status.ASSIGNED, expected_version, reason,
+                             assignee_uid=reviewer_uid)
+
+
+def reopen(actor: Actor, case_id: str, reason: str, *, expected_version: int) -> int:
+    """재오픈(T6, 완료 → 검토 중, 사유 필수). 리포트 이전 판 보존은 transition()이 한다. 반환: 새 version."""
+    _check_from(actor, case_id, "case.reopen", (Status.DONE,))
+    return review.transition(actor, case_id, Status.IN_REVIEW, expected_version, reason)
+
+
+def list_active_reviewers(actor: Actor) -> list[dict]:
+    """배정 화면용: 활성 검토자만 (list_users와 같은 모양, 이메일순)."""
+    return [u for u in list_users(actor) if u["role"] == "reviewer" and u["active"]]
 
 
 def list_users(actor: Actor) -> list[dict]:
