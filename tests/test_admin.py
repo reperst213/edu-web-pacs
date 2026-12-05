@@ -115,9 +115,3 @@ def test_audit_failure_keeps_role_change(env, monkeypatch):
     admin.set_role(ADMIN, "u-rev", "admin")
     assert env.repo.get("users", "u-rev")["role"] == "admin"
 
-
-def test_assign_and_reopen_wait_for_transition():
-    with pytest.raises(NotImplementedError, match="#31"):
-        admin.assign(ADMIN, "MC-0001", "u-rev")
-    with pytest.raises(NotImplementedError, match="#31"):
-        admin.reopen(ADMIN, "MC-0001", "사유")
