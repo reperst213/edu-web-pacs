@@ -6,7 +6,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from repositories.memory_repo import MemoryRepository
-from services import admin, audit, permissions
+from services import admin, audit, cases, permissions, reports, review
 from services.errors import PermissionDenied
 from services.types import Actor
 
@@ -24,8 +24,8 @@ def repo(monkeypatch):
             raise PermissionDenied("관리자만 할 수 있습니다.")
 
     monkeypatch.setattr(permissions, "require", fake_require)
-    admin.configure(r)
-    audit.configure(r)
+    for svc in (admin, audit, cases, review, reports):
+        svc.configure(r)
     r.create("users", "u-adm", {"email": "adm@x.test", "display_name": "관리자", "role": "admin", "active": True})
     r.create("users", "u-rev", {"email": "rev@x.test", "display_name": "검토자", "role": "reviewer", "active": True})
     for i in range(60):
@@ -34,8 +34,8 @@ def repo(monkeypatch):
             "result": "deny" if i % 3 == 0 else "allow", "reason": "",
             "at": T0 + timedelta(minutes=i)})
     yield r
-    admin.configure(None)
-    audit.configure(None)
+    for svc in (admin, audit, cases, review, reports):
+        svc.configure(None)
 
 
 def open_page(actor=ADMIN) -> AppTest:
@@ -88,5 +88,79 @@ def test_audit_filter_and_pages(repo):
 def test_non_admin_sees_reason_not_data(repo):
     at = open_page(Actor(uid="u-rev", role="reviewer"))
     assert not at.exception
-    assert [e.value for e in at.error] == ["관리자만 할 수 있습니다.", "관리자만 할 수 있습니다."]
+    assert [e.value for e in at.error] == ["관리자만 할 수 있습니다."] * 3  # 역할·감사 로그·배정 탭
     assert len(at.dataframe) == 0
+
+
+# ── 배정 · 재오픈 (#30) ────────────────────────────────────
+
+def add_case(repo, n, status, assignee=None, version=1):
+    case_id = f"MC-{n:04d}"
+    repo.create("cases", case_id, {
+        "case_id": case_id, "exam_type": "dermoscopy", "body_site": "torso", "registered_by": "u-reg",
+        "registered_at": T0 + timedelta(minutes=n), "assignee_uid": assignee, "status": status,
+        "version": version, "image_count": 1, "is_mock": True})
+    repo.create("images", f"IMG-{n}", {"case_id": case_id, "uploaded_at": T0})
+    return case_id
+
+
+def form_button(at, label):
+    return next(b for b in at.button if b.label == label)
+
+
+def test_assign_tab_assigns_with_version_read_on_open(repo):
+    repo.create("users", "u-off", {"email": "off@x.test", "display_name": "쉬는 검토자",
+                                   "role": "reviewer", "active": False})
+    add_case(repo, 1, "RECEIVED", version=4)
+    at = open_page()
+    assert not at.exception
+    reviewer_box = next(s for s in at.selectbox if s.label == "검토자")
+    assert reviewer_box.options == ["검토자 (rev@x.test)"]  # 활성 검토자만
+    form_button(at, "배정").click().run()
+    assert not at.exception and not at.error
+    c = repo.get("cases", "MC-0001")
+    assert (c["status"], c["assignee_uid"], c["version"]) == ("ASSIGNED", "u-rev", 5)
+
+
+def test_reassign_needs_reason(repo):
+    repo.create("users", "u-rev2", {"email": "rev2@x.test", "display_name": "검토자2",
+                                    "role": "reviewer", "active": True})
+    add_case(repo, 1, "ASSIGNED", assignee="u-rev")
+    at = open_page()
+    next(s for s in at.selectbox if s.label == "새 검토자").select("u-rev2")
+    form_button(at, "재배정").click().run()
+    assert any("사유" in e.value for e in at.error)
+    assert repo.get("cases", "MC-0001")["assignee_uid"] == "u-rev"
+    next(t for t in at.text_input if t.label == "재배정 사유 (필수)").input("휴가")
+    next(s for s in at.selectbox if s.label == "새 검토자").select("u-rev2")
+    form_button(at, "재배정").click().run()
+    assert not at.error
+    assert repo.get("cases", "MC-0001")["assignee_uid"] == "u-rev2"
+
+
+def test_reopen(repo):
+    add_case(repo, 1, "DONE", assignee="u-rev", version=6)
+    at = open_page()
+    next(t for t in at.text_input if t.label == "재오픈 사유 (필수)").input("소견 보완")
+    form_button(at, "재오픈").click().run()
+    assert not at.exception and not at.error
+    assert repo.get("cases", "MC-0001")["status"] == "IN_REVIEW"
+
+
+def test_conflict_shows_notice_and_reloads(repo):
+    add_case(repo, 1, "RECEIVED", version=1)
+    at = open_page()
+    repo.update("cases", "MC-0001", {"version": 2})  # 화면을 연 뒤 다른 사람이 바꿈
+    form_button(at, "배정").click().run()
+    assert not at.exception
+    assert any("다른 사용자가 먼저 변경" in w.value and "새로 읽었습니다" in w.value for w in at.warning)
+    assert repo.get("cases", "MC-0001")["status"] == "RECEIVED"
+    form_button(at, "배정").click().run()  # 새로 읽은 version(2)으로 다시
+    assert repo.get("cases", "MC-0001")["status"] == "ASSIGNED"
+
+
+def test_empty_sections(repo):
+    at = open_page()
+    assert not at.exception
+    captions = [c.value for c in at.caption]
+    assert "접수 상태인 케이스가 없습니다." in captions and "완료 상태인 케이스가 없습니다." in captions
