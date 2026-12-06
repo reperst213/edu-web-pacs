@@ -9,6 +9,7 @@ from repositories.memory_repo import MemoryRepository
 from services import audit, cases, reports
 from services.errors import PermissionDenied
 from services.types import Actor
+from ui.common import BANNER
 
 PAGE = str(Path(__file__).resolve().parents[1] / "pages" / "p7_report.py")
 REG = Actor(uid="u-reg", role="registrar", email="reg@x.test")
@@ -80,27 +81,39 @@ def test_run_label_skips_missing_values():
 
 
 def test_markdown_has_disclaimer_findings_runs_and_references(repo):
-    reports.save_draft(REV, CASE, "경계가 불규칙함", ["run-b"], ["IMG-ref-1"])
+    repo.create("images", "IMG-ref-1", {"case_id": "MC-0009", "source_name": "ISIC_0015719"})
+    reports.save_draft(REV, CASE, "경계가 불규칙함", ["run-b"], ["IMG-ref-1", "IMG-ref-2"])
     case = repo.get("cases", CASE)
-    md = reports.to_markdown(case, reports.get_report(REV, CASE), reports.list_committed_runs(REV, CASE))
+    md = reports.to_markdown(case, reports.get_report(REV, CASE), reports.list_committed_runs(REV, CASE),
+                             banner=BANNER, ref_names=reports.reference_names(REV, CASE))
     assert md.startswith(f"# 요약 리포트 {CASE}\n")
-    assert reports.DISCLAIMER in md
+    assert f"> {BANNER}\n" in md  # 화면과 같은 문구 (ui.common.BANNER 한 곳)
     assert "- 부위: 몸통" in md and "- 케이스 상태: 검토 중" in md and "초안 v1" in md
     assert "## 소견\n\n경계가 불규칙함\n" in md
     assert "- run-b · A1 0.1 · IMG-1 · 2026-12-03 10:00" in md
-    assert "## 참고 사례\n\n- IMG-ref-1\n" in md
+    assert "## 참고 사례\n\n- IMG-ref-1 (ISIC_0015719)\n- IMG-ref-2\n" in md  # 이름 모르면 ID만
 
 
 def test_markdown_empty_and_finalized(repo):
     case = repo.get("cases", CASE)
-    md = reports.to_markdown(case, reports.get_report(REV, CASE))
+    md = reports.to_markdown(case, reports.get_report(REV, CASE), banner=BANNER)
     assert "아직 저장하지 않음" in md and "(아직 작성하지 않음)" in md
     assert md.count("- 없음") == 2
 
     reports.save_draft(REV, CASE, "소견", [], [])
     finalize(repo)
-    md = reports.to_markdown(case, reports.get_report(REV, CASE))
+    md = reports.to_markdown(case, reports.get_report(REV, CASE), banner=BANNER)
     assert f"- 리포트: 확정 (2026-12-03 10:00, {REV.uid})" in md
+
+
+def test_reference_names_and_label(repo):
+    repo.create("images", "IMG-ref-1", {"case_id": "MC-0009", "source_name": "ISIC_0015719"})
+    reports.save_draft(REV, CASE, "", [], ["IMG-ref-1", "IMG-gone"])
+    assert reports.reference_names(REV, CASE) == {"IMG-ref-1": "ISIC_0015719", "IMG-gone": ""}
+    assert reports.reference_label("IMG-ref-1", {"IMG-ref-1": "ISIC_0015719"}) == "IMG-ref-1 (ISIC_0015719)"
+    assert reports.reference_label("IMG-gone", {"IMG-gone": ""}) == "IMG-gone"
+    with pytest.raises(PermissionDenied):
+        reports.reference_names(OTHER_REV, CASE)
 
 
 # ── 화면 (AppTest) ─────────────────────────────────────────────
@@ -152,12 +165,13 @@ def test_assigned_reviewer_writes_and_saves(repo):
 
 
 def test_registrar_reads_only(repo):
+    repo.create("images", "IMG-ref-1", {"case_id": "MC-0009", "source_name": "ISIC_0015719"})
     reports.save_draft(REV, CASE, "소견 본문", [], ["IMG-ref-1"])
     at = open_page(REG)
     assert not at.exception
     assert len(at.text_area) == 0 and len(at.multiselect) == 0
     texts = [t.value for t in at.text]
-    assert "소견 본문" in texts and "- IMG-ref-1" in texts
+    assert "소견 본문" in texts and "- IMG-ref-1 (ISIC_0015719)" in texts
     assert any("배정된 검토자" in c.value for c in at.caption)
 
 

@@ -12,7 +12,7 @@ import streamlit as st
 
 from services import cases, reports
 from services.types import STATUS_LABELS, Status
-from ui.common import require_actor, show_error
+from ui.common import BANNER, require_actor, show_error
 
 actor = require_actor()
 st.title("리포트")
@@ -29,6 +29,7 @@ try:
     case = cases.get_case(actor, case_id)
     report = reports.get_report(actor, case_id)
     runs = reports.list_committed_runs(actor, case_id)
+    ref_names = reports.reference_names(actor, case_id)
 except Exception as e:
     show_error(e)
     st.stop()
@@ -52,7 +53,8 @@ if reports.can_write(actor, case, report):
         used = st.multiselect("사용한 처리 이력", run_options, default=report["used_run_ids"],
                               format_func=lambda r: labels.get(r, r))
         refs = st.multiselect("참고 사례 (P6 유사 병변 검색에서 고름)", report["reference_image_ids"],
-                              default=report["reference_image_ids"])
+                              default=report["reference_image_ids"],
+                              format_func=lambda i: reports.reference_label(i, ref_names))
         if st.form_submit_button("초안 저장"):
             try:
                 reports.save_draft(actor, case_id, findings, used, refs)
@@ -71,11 +73,11 @@ else:
         st.text(f"- {labels.get(r, r)}")
     st.subheader("참고 사례")
     for i in report["reference_image_ids"] or ["없음"]:
-        st.text(f"- {i}")
+        st.text(f"- {reports.reference_label(i, ref_names)}")
     if not report.get("finalized_at"):
         st.caption("작성은 배정된 검토자가 '검토 중' 상태에서만 할 수 있습니다.")
 
-st.download_button("Markdown 다운로드", reports.to_markdown(case, report, runs),
+st.download_button("Markdown 다운로드", reports.to_markdown(case, report, runs, banner=BANNER, ref_names=ref_names),
                    file_name=f"{case_id}_report.md", mime="text/markdown")
 st.caption("다운로드는 저장된 내용 기준입니다. 고친 내용은 먼저 저장하세요.")
 
