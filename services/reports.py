@@ -1,7 +1,8 @@
 """요약 리포트 (FR-12). 담당: 팀원 1 (11/29 #34에서 팀원 2 → 팀원 1로 재배정).
 
 - save_draft, get_report (#34 1단계, PR #57)
-- list_committed_runs, reference_names, can_write, run_label, reference_label, to_markdown: P7 리포트 화면용 (#34)
+- list_committed_runs, reference_names, list_revisions, can_write, run_label, reference_label, to_markdown:
+  P7 리포트 화면용 (#34)
 - finalize(tx, ...), reopen(tx, ...) (#64): review.transition()의 T4·T6 트랜잭션 안에서만 부른다.
   리포트 확정·잠금·이전 판 보존 규칙을 이 파일 한 곳에 둔다. 저장소 읽기·쓰기만 하고 audit.log()는 부르지 않는다.
 
@@ -193,23 +194,38 @@ def list_committed_runs(actor: Actor, case_id: str) -> list[dict]:
     return sorted(runs, key=lambda r: (r.get("created_at") or _EPOCH, r["_id"]))
 
 
+ISIC_PREFIX = "ISIC_"
+
+
 def reference_names(actor: Actor, case_id: str) -> dict[str, str]:
     """리포트 참고 사례의 원본 이름(images.source_name, 예: ISIC_0015719). {image_id: 이름}.
 
-    이름을 모르는 영상(문서 없음·이름 없음)은 빈 문자열.
+    참고 사례 ID는 보통 P6 검색 대상의 ISIC image_name이라(#35·#36) 그 자체가 이름이므로 찾지 않는다.
+    업로드한 영상 ID(IMG-…)만 images 문서에서 찾는다. 이름을 모르면 빈 문자열.
     """
     repo = _get_repo()
     case = _load_case(repo, case_id)
     permissions.require(actor, "case.read", case)
     report = repo.get(COLLECTION, case_id) or {}
-    return {i: ((repo.get("images", i) or {}).get("source_name") or "")
+    return {i: "" if i.startswith(ISIC_PREFIX) else ((repo.get("images", i) or {}).get("source_name") or "")
             for i in report.get("reference_image_ids") or []}
 
 
 def reference_label(image_id: str, names: dict[str, str] | None = None) -> str:
-    """참고 사례 한 줄: "IMG-… (ISIC_…)". 이름을 모르면 ID만."""
+    """참고 사례 한 줄. ISIC_…는 그대로(이름이 곧 ID), IMG-…는 "IMG-… (ISIC_…)", 이름을 모르면 ID만."""
+    if image_id.startswith(ISIC_PREFIX):
+        return image_id
     name = (names or {}).get(image_id)
     return f"{image_id} ({name})" if name else image_id
+
+
+def list_revisions(actor: Actor, case_id: str) -> list[dict]:
+    """재오픈(T6) 때 보존한 이전 판들, 최근 것부터. 각 판에는 그때 리포트 전체 + archived_at·archived_by·reason."""
+    repo = _get_repo()
+    case = _load_case(repo, case_id)
+    permissions.require(actor, "case.read", case)
+    revs = repo.query(revisions_col(case_id))
+    return sorted(revs, key=lambda r: (r.get("archived_at") or _EPOCH, r["_id"]), reverse=True)
 
 
 def can_write(actor: Actor, case: dict, report: dict) -> bool:
