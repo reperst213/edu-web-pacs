@@ -2,20 +2,68 @@
 
 모든 페이지는 맨 위에서 actor = require_actor() 를 호출한다.
 서비스 함수 호출은 try/except로 감싸고, 예외는 show_error(e)로 보여준다.
+
+공통 테마 (디자인 캔버스 https://claude.ai/artifact/6zwAxBieky6dd7RjTwj1vp):
+- 색은 .streamlit/config.toml [theme] (dark), 안내 띠·글꼴은 show_banner()가 한 번 주입한다 (app.py가 매 실행 한 번 부름).
+- 본문 Noto Sans KR, ID·version·수치는 mono()로 IBM Plex Mono.
+- 상태 표시는 status_chip(status). 두 함수는 HTML 문자열을 돌려주므로 st.markdown(..., unsafe_allow_html=True)로 쓴다.
+  글자는 이스케이프하므로 사용자 입력을 넣어도 HTML로 해석되지 않는다.
 """
+import html
 import logging
 
 import streamlit as st
 
 from services.errors import AppError
-from services.types import ROLE_LABELS, Actor
+from services.types import ROLE_LABELS, STATUS_LABELS, Actor, Status
 
 BANNER = "교육용 모의 케이스 · 진단용 아님 · 데이터: ISIC 2020 Challenge Dataset (CC BY-NC)"
 logger = logging.getLogger("dermapacs")
 
+BANNER_BG = "#0B0D11"
+BANNER_FG = "#C9A45C"
+STATUS_COLORS: dict[Status, str] = {
+    Status.RECEIVED: "#A3ADBB",
+    Status.ASSIGNED: "#7FB0FF",
+    Status.IN_REVIEW: "#F2C14E",
+    Status.NEEDS_REWORK: "#F0905A",
+    Status.DONE: "#5CCB9A",
+}
+UNKNOWN_COLOR = "#6B7380"
+MONO_FONT = "'IBM Plex Mono', ui-monospace, monospace"
+FONTS_CSS = (
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
+    'family=Noto+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">'
+    "<style>html, body, [class*='css'], .stMarkdown, .stText, button, input, textarea "
+    "{font-family: 'Noto Sans KR', sans-serif;} .dp-mono {font-family: " + MONO_FONT + ";}</style>"
+)
+
 
 def show_banner() -> None:
-    st.caption(f"**{BANNER}**")
+    """상단 안내 띠 + 글꼴 CSS. app.py가 매 실행 한 번 부른다."""
+    st.markdown(
+        FONTS_CSS
+        + f'<div style="background:{BANNER_BG};color:{BANNER_FG};padding:6px 12px;'
+          f'border-radius:4px;font-size:0.85rem;font-weight:500;">{html.escape(BANNER)}</div>',
+        unsafe_allow_html=True)
+
+
+def status_chip(status: Status | str) -> str:
+    """색 점 + 한국어 상태 글자 (HTML). 모르는 값은 회색 점 + 값 그대로."""
+    try:
+        known = Status(status)
+        color, label = STATUS_COLORS[known], STATUS_LABELS[known]
+    except ValueError:
+        color, label = UNKNOWN_COLOR, str(status)
+    return (f'<span style="display:inline-flex;align-items:center;gap:6px;">'
+            f'<span style="width:8px;height:8px;border-radius:50%;background:{color};display:inline-block;">'
+            f'</span>{html.escape(label)}</span>')
+
+
+def mono(text) -> str:
+    """고정폭 글꼴로 감싼 HTML (ID·version·수치용)."""
+    return f'<span class="dp-mono" style="font-family:{MONO_FONT};">{html.escape(str(text))}</span>'
+
 
 
 def require_actor() -> Actor:
