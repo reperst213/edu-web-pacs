@@ -1,6 +1,7 @@
 """P8 관리 (FR-08·14, 계획서 9장). 담당: 팀원 1.
 
-#48: 사용자 역할 변경, 감사 로그 조회.
+#48: 사용자 역할 변경, 감사 로그 조회. 감사 로그의 "사용자"는 역할 탭에서 읽은 users의 이메일
+  (못 찾으면 uid 그대로, 이메일 검색이 따로 없도록 같은 목록을 씀).
 #30: 배정(T1)·재배정(T7)·재오픈(T6). admin.assign/reopen → review.transition().
   케이스 목록은 cases.search_cases()로 읽고, 그때의 version을 넘긴다. 다른 사용자가 먼저 바꿨으면
   (ConcurrentUpdate) 안내를 남기고 화면을 새로 읽는다.
@@ -82,12 +83,13 @@ with tab_audit:
         show_error(e)
         rows, next_cursor = [], None
 
+    emails = {u["uid"]: u["email"] for u in users if u.get("email")}
     if not rows:
         st.caption("기록이 없습니다.")
     else:
         st.dataframe(
             [{"시각(KST)": r["at"].astimezone(KST).strftime("%Y-%m-%d %H:%M:%S"),
-              "사용자": r["actor_uid"], "동작": r["action"], "대상": r["target"],
+              "사용자": emails.get(r["actor_uid"], r["actor_uid"]), "동작": r["action"], "대상": r["target"],
               "결과": RESULT_LABELS.get(r["result"], r["result"]), "사유": r.get("reason", "")}
              for r in rows],
             hide_index=True, width="stretch")

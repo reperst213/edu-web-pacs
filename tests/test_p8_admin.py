@@ -61,6 +61,15 @@ def test_tabs_and_tables(repo):
     assert logs["시각(KST)"].iloc[0] == "2026-11-29 09:59:00"  # UTC 00:59 → KST
 
 
+def test_audit_user_column_shows_email(repo):
+    repo.create("audit_logs", "log-gone", {"actor_uid": "u-gone", "action": "case.read", "target": "MC-9999",
+                                           "result": "deny", "reason": "", "at": T0 + timedelta(hours=2)})
+    at = open_page()
+    logs = table(at, 1)
+    assert logs["사용자"].iloc[0] == "u-gone"        # users에 없으면 uid 그대로
+    assert set(logs["사용자"].iloc[1:]) == {"rev@x.test"}  # u-rev → 이메일
+
+
 def test_change_role(repo):
     at = open_page()
     form_user = [s for s in at.selectbox if s.label == "사용자"][0]
