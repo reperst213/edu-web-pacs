@@ -96,15 +96,15 @@ def test_audit_filter_and_pages(repo):
 
 def test_audit_user_filter_is_select_by_email(repo):
     at = open_page()
-    box = next(s for s in at.selectbox if s.key == "auth.audit_user")  # 역할 폼의 "사용자"와 구분
+    box = next(s for s in at.selectbox if s.key == "p8.audit_user")  # 역할 폼의 "사용자"와 구분
     assert box.label == "사용자" and box.options == ["(전체)", "adm@x.test", "rev@x.test"]  # 표시는 이메일
     assert not any(t.label == "사용자 uid" for t in at.text_input)
     box.set_value("u-rev").run()                                    # 넘기는 값은 uid
     logs = table(at, 1)
     assert set(logs["사용자"]) == {"rev@x.test"} and len(logs) == 50
-    next(s for s in at.selectbox if s.key == "auth.audit_user").set_value("u-adm").run()
+    next(s for s in at.selectbox if s.key == "p8.audit_user").set_value("u-adm").run()
     assert any(c.value == "기록이 없습니다." for c in at.caption)
-    next(s for s in at.selectbox if s.key == "auth.audit_user").set_value("(전체)").run()
+    next(s for s in at.selectbox if s.key == "p8.audit_user").set_value("(전체)").run()
     assert len(table(at, 1)) == 50
 
 

@@ -66,7 +66,7 @@ with tab_audit:
     f_action = c1.selectbox("동작", (ALL, *ACTIONS), key="auth.audit_action")
     f_result = c2.selectbox("결과", (ALL, *audit.RESULTS), key="auth.audit_result",
                             format_func=lambda r: RESULT_LABELS.get(r, r))
-    f_uid = c3.selectbox("사용자", (ALL, *(u["uid"] for u in users)), key="auth.audit_user",
+    f_uid = c3.selectbox("사용자", (ALL, *(u["uid"] for u in users)), key="p8.audit_user",
                          format_func=lambda uid: uid if uid == ALL else emails.get(uid, uid))
 
     # 필터가 바뀌면 첫 페이지로. cursors[i] = i번째 페이지를 여는 start_after
