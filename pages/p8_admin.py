@@ -1,7 +1,7 @@
 """P8 관리 (FR-08·14, 계획서 9장). 담당: 팀원 1.
 
-#48: 사용자 역할 변경, 감사 로그 조회. 감사 로그의 "사용자"는 역할 탭에서 읽은 users의 이메일
-  (못 찾으면 uid 그대로, 이메일 검색이 따로 없도록 같은 목록을 씀).
+#48: 사용자 역할 변경, 감사 로그 조회. 감사 로그의 "사용자" 칸과 사용자 필터(선택 상자)는 역할 탭에서
+  읽은 users의 이메일로 보여 준다 (넘기는 값은 uid, 못 찾으면 uid 그대로, 같은 목록을 씀).
 #30: 배정(T1)·재배정(T7)·재오픈(T6). admin.assign/reopen → review.transition().
   케이스 목록은 cases.search_cases()로 읽고, 그때의 version을 넘긴다. 다른 사용자가 먼저 바꿨으면
   (ConcurrentUpdate) 안내를 남기고 화면을 새로 읽는다.
@@ -61,11 +61,13 @@ with tab_roles:
 
 # ── 감사 로그 ─────────────────────────────────────────────
 with tab_audit:
+    emails = {u["uid"]: u["email"] for u in users if u.get("email")}
     c1, c2, c3 = st.columns(3)
     f_action = c1.selectbox("동작", (ALL, *ACTIONS), key="auth.audit_action")
     f_result = c2.selectbox("결과", (ALL, *audit.RESULTS), key="auth.audit_result",
                             format_func=lambda r: RESULT_LABELS.get(r, r))
-    f_uid = c3.text_input("사용자 uid", key="auth.audit_uid").strip()
+    f_uid = c3.selectbox("사용자", (ALL, *(u["uid"] for u in users)), key="auth.audit_user",
+                         format_func=lambda uid: uid if uid == ALL else emails.get(uid, uid))
 
     # 필터가 바뀌면 첫 페이지로. cursors[i] = i번째 페이지를 여는 start_after
     filters = (f_action, f_result, f_uid)
@@ -78,12 +80,11 @@ with tab_audit:
         rows, next_cursor = audit.list_logs(
             actor, action=None if f_action == ALL else f_action,
             result=None if f_result == ALL else f_result,
-            actor_uid=f_uid or None, limit=PAGE_SIZE, start_after=cursors[-1])
+            actor_uid=None if f_uid == ALL else f_uid, limit=PAGE_SIZE, start_after=cursors[-1])
     except Exception as e:
         show_error(e)
         rows, next_cursor = [], None
 
-    emails = {u["uid"]: u["email"] for u in users if u.get("email")}
     if not rows:
         st.caption("기록이 없습니다.")
     else:
