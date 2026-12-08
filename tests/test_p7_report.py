@@ -150,6 +150,22 @@ def test_without_case_id_asks_for_it(repo):
     assert at.title[0].value == "리포트" and not at.exception
 
 
+def test_case_id_input_stays_and_switches_case(repo):
+    repo.create("cases", "MC-0002", {
+        "case_id": "MC-0002", "exam_type": "dermoscopy", "body_site": "lower extremity",
+        "registered_by": REG.uid, "registered_at": T0, "assignee_uid": REV.uid,
+        "status": "IN_REVIEW", "version": 1, "image_count": 0, "is_mock": True})
+    at = open_page()
+    box = next(t for t in at.text_input if t.label == "케이스 ID")
+    assert box.value == CASE                                   # 연 뒤에도 입력칸이 남고 지금 ID가 들어 있음
+    box.input("MC-0002")
+    button(at, "리포트 열기").click().run()
+    assert not at.exception
+    assert at.query_params["case_id"] == "MC-0002"
+    assert any(c.value.startswith("MC-0002 · ") for c in at.caption)
+    assert next(t for t in at.text_input if t.label == "케이스 ID").value == "MC-0002"
+
+
 def test_assigned_reviewer_writes_and_saves(repo):
     at = open_page()
     assert not at.exception
@@ -157,7 +173,7 @@ def test_assigned_reviewer_writes_and_saves(repo):
         "run-a · IMG-1", "run-b · A1 0.1 · IMG-1 · 2026-12-03 10:00"]
     at.text_area[0].input("경계가 불규칙함")
     multiselect(at, "사용한 처리 이력").select("run-b")
-    at.button[0].click().run()  # 폼 제출 "초안 저장"
+    button(at, "초안 저장").click().run()  # 폼 제출
     assert not at.exception and not at.error
     saved = repo.get("reports", CASE)
     assert saved["findings"] == "경계가 불규칙함" and saved["used_run_ids"] == ["run-b"]

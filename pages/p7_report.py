@@ -1,6 +1,7 @@
 """P7 리포트 (FR-12, 계획서 9장). 담당: 팀원 1 (11/29 #34 재배정) · 12/8.
 
-- 케이스는 주소의 ?case_id=로 받는다 (계획서 17.5). 없으면 케이스 ID를 입력받는다.
+- 케이스는 주소의 ?case_id=로 받는다 (계획서 17.5). 케이스 ID 입력칸은 리포트를 연 뒤에도 남아
+  다른 케이스로 바로 바꿀 수 있다 (12/8 화면 점검 3번).
 - 소견·사용한 처리 이력·참고 사례를 reports.save_draft()로 저장한다.
   작성은 note.write(배정된 검토자 + 검토 중)만, 그 외에는 조회만. 입력 칸을 숨기는 것은 화면 편의이고
   거부는 서비스가 한다.
@@ -22,11 +23,12 @@ actor = require_actor()
 st.title("리포트")
 
 case_id = (st.query_params.get("case_id") or "").strip()
+c_id, c_open = st.columns([3, 1], vertical_alignment="bottom")
+entered = c_id.text_input("케이스 ID", value=case_id, placeholder="MC-0001").strip()
+if c_open.button("리포트 열기") and entered and entered != case_id:
+    st.query_params["case_id"] = entered
+    st.rerun()
 if not case_id:
-    entered = st.text_input("케이스 ID", placeholder="MC-0001")
-    if st.button("리포트 열기") and entered.strip():
-        st.query_params["case_id"] = entered.strip()
-        st.rerun()
     st.stop()
 
 NOTICE = f"p7.notice.{case_id}"
