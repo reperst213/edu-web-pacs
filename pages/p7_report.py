@@ -31,8 +31,8 @@ if c_open.button("리포트 열기") and entered and entered != case_id:
 if not case_id:
     st.stop()
 
-NOTICE = f"p7.notice.{case_id}"
-SEEN = f"p7.seen_version.{case_id}"  # 지난 화면에 보여 준 케이스 version
+NOTICE = f"auth.p7_notice.{case_id}"
+SEEN = f"auth.p7_seen_version.{case_id}"  # 지난 화면에 보여 준 케이스 version
 if NOTICE in st.session_state:
     st.warning(st.session_state.pop(NOTICE) + " (화면을 새로 읽었습니다)")
 
