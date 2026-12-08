@@ -20,7 +20,7 @@ Closes #
 - 도구:
 - 범위:
 - 직접 수정·검증:
-- 같은 내용을 `docs/ai_usage/PR-번호.md`로 추가 (견본 `docs/ai_usage/README.md`)
+- 같은 내용을 `docs/ai_usage/PR-번호.md`로 추가 (견본 `docs/ai_usage/README.md`). PR 번호는 PR을 연 뒤에 정해지므로, PR을 연 뒤 다음 커밋에서 추가
 
 ## 리뷰 반영 내역
 <!-- 리뷰 코멘트에 따라 고친 커밋을 적는다 -->

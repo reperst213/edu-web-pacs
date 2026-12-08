@@ -163,7 +163,7 @@ cd /srv/dermapacs/app && uv sync && uv run pytest -q
 서버 `.env`는 `.env.example`을 복사하지 말고 새로 작성합니다 (복사하면 `GOOGLE_APPLICATION_CREDENTIALS`가 Mac 예시 경로로 남아 키를 못 찾습니다).
 
 ```bash
-install -m 600 /dev/null .env   # 빈 파일을 권한 600으로 만든 뒤 아래 항목을 적어 넣음
+[ -e .env ] && echo ".env가 이미 있음, 건너뜀" || install -m 600 /dev/null .env   # 없을 때만 빈 파일(권한 600)을 만든 뒤 아래 항목을 적어 넣음
 ```
 
 ```ini
