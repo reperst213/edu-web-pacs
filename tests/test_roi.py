@@ -48,3 +48,10 @@ def test_roi_stats_uses_mask_pixels():
     assert stats["mask_area_ratio"] == pytest.approx(16 / 256)
     assert stats["rgb"]["R"]["mean"] == pytest.approx(60.0)
     assert sum(stats["rgb"]["R"]["hist"]["counts"]) == 16
+
+
+@pytest.mark.parametrize("roi", [Roi(1.5, 0, 8, 8), Roi(0, 0, 8.5, 8)])
+def test_roi_rejects_fractional_coordinates_and_sizes(roi):
+    rgb = np.zeros((16, 16, 3), dtype=np.uint8)
+    with pytest.raises(ValidationError):
+        roi_stats(rgb, roi)
