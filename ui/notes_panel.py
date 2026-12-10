@@ -1,4 +1,5 @@
 """메모 패널 (FR-11). 담당: 팀원 1 (11/29 #33 재배정). P4 케이스 상세에서 불러 쓴다.
+본인 메모에는 「수정」이 있다 (검토자 + 검토 중일 때만, 고치기 전 내용은 서비스가 revisions에 남김).
 
     from ui.notes_panel import notes_panel
     notes_panel(actor, case_id)                      # 케이스 메모
@@ -31,6 +32,23 @@ def _link(note: dict) -> str:
     return " · ".join(parts)
 
 
+def _edit_form(actor: Actor, note: dict) -> None:
+    """본인 메모 수정. 고치기 전 내용은 서비스가 revisions에 남긴다."""
+    note_id = note["note_id"]
+    with st.expander("수정"):
+        with st.form(key=f"case.note_edit.{note_id}.form"):
+            body = st.text_area("메모 고치기", value=note["body"], key=f"case.note_edit.{note_id}",
+                                max_chars=notes.MAX_LENGTH)
+            if st.form_submit_button("수정 저장"):
+                try:
+                    notes.edit_note(actor, note_id, body)
+                except Exception as e:
+                    show_error(e)
+                else:
+                    st.toast("메모를 고쳤습니다. 이전 내용은 이력에 남았습니다.")
+                    st.rerun()
+
+
 def notes_panel(actor: Actor, case_id: str, *, case_status: str | None = None,
                 image_id: str | None = None, run_id: str | None = None) -> None:
     """메모 목록과 입력 칸을 그린다.
@@ -45,16 +63,21 @@ def notes_panel(actor: Actor, case_id: str, *, case_status: str | None = None,
         show_error(e)
         return
 
+    can_write = actor.role == "reviewer" and case_status in (None, Status.IN_REVIEW.value)
+
     if not items:
         st.caption("아직 메모가 없습니다.")
     for n in items:
         with st.container(border=True):
+            edited = n.get("updated_at") and n.get("updated_at") != n.get("created_at")
             meta = " · ".join(x for x in (_when(n.get("created_at")), n.get("author_uid", ""),
-                                          _link(n)) if x)
+                                          _link(n), f"수정됨 {_when(n['updated_at'])}" if edited else "")
+                              if x)
             st.caption(meta)
             st.text(n["body"])  # 사용자가 쓴 글은 Markdown으로 해석하지 않는다
+            if can_write and n.get("author_uid") == actor.uid:  # 본인 글에만 (최종 검사는 서비스)
+                _edit_form(actor, n)
 
-    can_write = actor.role == "reviewer" and case_status in (None, Status.IN_REVIEW.value)
     if not can_write:
         return
 
