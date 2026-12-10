@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from typing import NamedTuple
 
 from repositories.base import Repository
-from services import audit, permissions
+from services import audit, permissions, reports
 from services.errors import (AppError, ConcurrentUpdate, InvalidTransition, NotFound,
                              PermissionDenied, ValidationError)
 from services.types import STATUS_LABELS, Actor, Status
@@ -162,8 +162,6 @@ def _transition_in_tx(tx: Repository, actor: Actor, case_id: str, to, expected_v
                       if since is None or (i.get("uploaded_at") and i["uploaded_at"] > since)]
         if not new_images:
             reject(InvalidTransition("보완 요청 뒤 영상을 1장 이상 추가하거나 교체해야 재제출할 수 있습니다."))
-    if t.code == "T6":
-        report = tx.get("reports", case_id)
 
     # ── 쓰기 ──
     now = _now()
@@ -177,15 +175,15 @@ def _transition_in_tx(tx: Repository, actor: Actor, case_id: str, to, expected_v
         event["to_assignee"] = assignee_uid
     if t.code == "T3":
         changes["rework_requested_at"] = now
-    if t.code == "T4":
-        # 리포트 확정(잠금). 계획서 18.3: reports.finalize()는 T4 안에서만 → 같은 트랜잭션에서 쓴다.
-        tx.update("reports", case_id, {"finalized_by": actor.uid, "finalized_at": now,
-                                       "version": int(report.get("version") or 0) + 1})
-    if t.code == "T6" and report is not None and report.get("finalized_at") is not None:
-        snapshot = {k: v for k, v in report.items() if k != "_id"}
-        tx.create(f"reports/{case_id}/revisions", uuid.uuid4().hex,
-                  {**snapshot, "archived_at": now, "archived_by": actor.uid, "reason": reason})
-        tx.update("reports", case_id, {"finalized_by": None, "finalized_at": None})
+    # 리포트 확정·재오픈은 reports 한 곳에서 (#64). 두 함수는 tx를 먼저 읽으므로 다른 쓰기보다 앞에 부른다.
+    # 예외가 나면 트랜잭션 전체(케이스·events·리포트)가 취소되고, 다른 거부와 같이 deny로 기록된다.
+    try:
+        if t.code == "T4":
+            reports.finalize(tx, actor, case_id, at=now)
+        if t.code == "T6":
+            reports.reopen(tx, actor, case_id, reason=reason, at=now)
+    except AppError as e:
+        reject(e)
 
     tx.update(CASES, case_id, changes)
     tx.create(events_col(case_id), uuid.uuid4().hex, event)
