@@ -133,7 +133,7 @@ docs/             AI 사용 기록, 보고서용 그림
 | `audit_logs` | 3 | `action` / `result` / `actor_uid` + `at` 내림차순 | P8 감사 로그 필터 |
 | `notes` | 1 | `case_id` + `created_at` 오름차순 | 메모 패널 |
 
-색인이 없으면 화면에 `FailedPrecondition`(색인 없음)이 납니다. 백업에는 색인이 들어가지 않으므로 복구한 프로젝트에서는 위 표대로 다시 만듭니다.
+색인이 없으면 화면에 `FailedPrecondition`(색인 없음)이 납니다. 백업에는 색인이 들어가지 않으므로 새 프로젝트에 복구할 때는 위 표대로 다시 만듭니다.
 
 ### 테스트 계정
 
@@ -275,15 +275,14 @@ journalctl -u dermapacs -f
 
 ## 복구
 
-자세한 순서는 `scripts/README.md` 「백업·복구 절차」에 있습니다.
+자세한 절차는 `scripts/README.md` 「백업·복구 절차」를 봅니다.
 
 ```bash
 uv run python scripts/backup.py --restore ~/dermapacs-backups/backup-YYYYMMDD-HHMMSS.tar.gz
 ```
 
-- **빈 Firebase 프로젝트·빈 `DATA_DIR`에서만** 복구합니다. 문서나 파일이 하나라도 있으면 아무것도 바꾸지 않고 멈춥니다 (지금 데이터를 덮어쓰지 않게).
-- 실행하면 `RESTORE`를 입력해야 시작합니다. 묶음 안의 경로가 `data/` 밖을 가리키면 거부합니다.
-- 복구한 뒤 `uv run python scripts/reconcile.py`로 문제 0건인지 확인하고, 복합 색인 15개를 콘솔에서 다시 만듭니다 (위 「Firebase 설정」 표).
+- **빈 Firestore·빈 `DATA_DIR`(기본은 같은 프로젝트, 로그인 계정은 백업에 없음)에서만** 복구합니다. 문서나 파일이 하나라도 있으면 아무것도 바꾸지 않고 멈춥니다.
+- 복합 색인 15개는 새 프로젝트일 때만 다시 만듭니다 (위 「Firebase 설정」 표).
 
 ## 알려진 한계
 
