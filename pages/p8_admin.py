@@ -1,6 +1,7 @@
 """P8 관리 (FR-08·14, 계획서 9장). 담당: 팀원 1.
 
-#48: 사용자 역할 변경, 감사 로그 조회.
+#48: 사용자 역할 변경, 감사 로그 조회. 감사 로그의 "사용자" 칸과 사용자 필터(선택 상자)는 역할 탭에서
+  읽은 users의 이메일로 보여 준다 (넘기는 값은 uid, 못 찾으면 uid 그대로, 같은 목록을 씀).
 #30: 배정(T1)·재배정(T7)·재오픈(T6). admin.assign/reopen → review.transition().
   케이스 목록은 cases.search_cases()로 읽고, 그때의 version을 넘긴다. 다른 사용자가 먼저 바꿨으면
   (ConcurrentUpdate) 안내를 남기고 화면을 새로 읽는다.
@@ -49,22 +50,28 @@ with tab_roles:
                                    format_func=lambda u: others[u]["email"] or u)
                 role = st.selectbox("새 역할", ROLES, format_func=lambda r: ROLE_LABELS[r])
                 if st.form_submit_button("역할 변경"):
-                    try:
-                        admin.set_role(actor, uid, role)
-                    except Exception as e:
-                        show_error(e)
+                    if others[uid]["role"] == role:
+                        # 서비스도 같은 역할이면 저장·기록하지 않는다. 성공처럼 보이지 않게 알림만 바꾼다.
+                        st.info("바뀐 것이 없습니다. 지금과 같은 역할입니다.")
                     else:
-                        st.toast(f"{others[uid]['email']} → {ROLE_LABELS[role]}")
-                        st.rerun()
+                        try:
+                            admin.set_role(actor, uid, role)
+                        except Exception as e:
+                            show_error(e)
+                        else:
+                            st.toast(f"{others[uid]['email']} → {ROLE_LABELS[role]}")
+                            st.rerun()
             st.caption("바뀐 역할은 그 사용자가 다음 화면을 열 때부터 적용됩니다.")
 
 # ── 감사 로그 ─────────────────────────────────────────────
 with tab_audit:
+    emails = {u["uid"]: u["email"] for u in users if u.get("email")}
     c1, c2, c3 = st.columns(3)
     f_action = c1.selectbox("동작", (ALL, *ACTIONS), key="auth.audit_action")
     f_result = c2.selectbox("결과", (ALL, *audit.RESULTS), key="auth.audit_result",
                             format_func=lambda r: RESULT_LABELS.get(r, r))
-    f_uid = c3.text_input("사용자 uid", key="auth.audit_uid").strip()
+    f_uid = c3.selectbox("사용자", (ALL, *(u["uid"] for u in users)), key="auth.audit_user",
+                         format_func=lambda uid: uid if uid == ALL else emails.get(uid, uid))
 
     # 필터가 바뀌면 첫 페이지로. cursors[i] = i번째 페이지를 여는 start_after
     filters = (f_action, f_result, f_uid)
@@ -77,7 +84,7 @@ with tab_audit:
         rows, next_cursor = audit.list_logs(
             actor, action=None if f_action == ALL else f_action,
             result=None if f_result == ALL else f_result,
-            actor_uid=f_uid or None, limit=PAGE_SIZE, start_after=cursors[-1])
+            actor_uid=None if f_uid == ALL else f_uid, limit=PAGE_SIZE, start_after=cursors[-1])
     except Exception as e:
         show_error(e)
         rows, next_cursor = [], None
@@ -87,7 +94,7 @@ with tab_audit:
     else:
         st.dataframe(
             [{"시각(KST)": r["at"].astimezone(KST).strftime("%Y-%m-%d %H:%M:%S"),
-              "사용자": r["actor_uid"], "동작": r["action"], "대상": r["target"],
+              "사용자": emails.get(r["actor_uid"], r["actor_uid"]), "동작": r["action"], "대상": r["target"],
               "결과": RESULT_LABELS.get(r["result"], r["result"]), "사유": r.get("reason", "")}
              for r in rows],
             hide_index=True, width="stretch")
@@ -103,6 +110,7 @@ with tab_audit:
 
 # ── 배정 · 재오픈 ─────────────────────────────────────────
 NOTICE = "admin.assign_notice"
+FORM_GEN = "auth.assign_form_gen"  # 성공하면 1 올려 세 폼의 입력칸·선택 상자를 새 칸(처음 값)으로 바꾼다
 SEEN = "admin.assign_seen_versions"  # 지난 화면에 보여 준 케이스별 version
 
 
@@ -127,11 +135,13 @@ def run_transition(fn, done_message: str) -> None:
     except Exception as e:
         show_error(e)
     else:
+        st.session_state[FORM_GEN] = st.session_state.get(FORM_GEN, 0) + 1
         st.toast(done_message)
         st.rerun()
 
 
 with tab_assign:
+    gen = st.session_state.get(FORM_GEN, 0)
     if NOTICE in st.session_state:
         st.warning(st.session_state.pop(NOTICE) + " (목록을 새로 읽었습니다)")
     # 폼을 제출하면 스크립트가 처음부터 다시 돌아 케이스를 새로 읽는다. 사용자가 본 것은 지난 화면이므로
@@ -164,9 +174,11 @@ with tab_assign:
     elif reviewers:
         with st.form("admin.assign_form"):
             by_id = {c["case_id"]: c for c in received}
-            cid = st.selectbox("케이스", list(by_id), format_func=lambda i: case_label(by_id[i]))
-            rid = st.selectbox("검토자", list(reviewers), format_func=reviewer_label)
-            reason = st.text_input("메모 (선택)")
+            cid = st.selectbox("케이스", list(by_id), format_func=lambda i: case_label(by_id[i]),
+                               key=f"auth.assign_case.{gen}")
+            rid = st.selectbox("검토자", list(reviewers), format_func=reviewer_label,
+                               key=f"auth.assign_reviewer.{gen}")
+            reason = st.text_input("메모 (선택)", key=f"auth.assign_memo.{gen}")
             if st.form_submit_button("배정"):
                 run_transition(lambda: admin.assign(actor, cid, rid, reason,
                                                     expected_version=version_seen(cid)),
@@ -178,11 +190,12 @@ with tab_assign:
     elif reviewers:
         with st.form("admin.reassign_form"):
             by_id = {c["case_id"]: c for c in assigned}
-            cid = st.selectbox("케이스", list(by_id),
+            cid = st.selectbox("케이스", list(by_id), key=f"auth.reassign_case.{gen}",
                                format_func=lambda i: f"{case_label(by_id[i])} · 지금 "
                                                      f"{reviewer_label(by_id[i].get('assignee_uid'))}")
-            rid = st.selectbox("새 검토자", list(reviewers), format_func=reviewer_label)
-            reason = st.text_input("재배정 사유 (필수)")
+            rid = st.selectbox("새 검토자", list(reviewers), format_func=reviewer_label,
+                               key=f"auth.reassign_reviewer.{gen}")
+            reason = st.text_input("재배정 사유 (필수)", key=f"auth.reassign_reason.{gen}")
             if st.form_submit_button("재배정"):
                 run_transition(lambda: admin.assign(actor, cid, rid, reason,
                                                     expected_version=version_seen(cid)),
@@ -194,8 +207,9 @@ with tab_assign:
     else:
         with st.form("admin.reopen_form"):
             by_id = {c["case_id"]: c for c in done}
-            cid = st.selectbox("케이스", list(by_id), format_func=lambda i: case_label(by_id[i]))
-            reason = st.text_input("재오픈 사유 (필수)")
+            cid = st.selectbox("케이스", list(by_id), format_func=lambda i: case_label(by_id[i]),
+                               key=f"auth.reopen_case.{gen}")
+            reason = st.text_input("재오픈 사유 (필수)", key=f"auth.reopen_reason.{gen}")
             if st.form_submit_button("재오픈"):
                 run_transition(lambda: admin.reopen(actor, cid, reason,
                                                     expected_version=version_seen(cid)),
