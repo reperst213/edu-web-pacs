@@ -18,10 +18,23 @@ DATA_DIR 파일(`data/`, tmp 제외)이 들어갑니다. 백업 파일은 저장
 ```bash
 uv run python scripts/backup.py --out ~/dermapacs-backups
 ```
+`backup.py`는 지난 백업 파일을 지우지 않습니다. 오래된 묶음은 손으로 지웁니다 (README: 최신 2개 유지).
 
-**복구** (새 Firebase 프로젝트·빈 DATA_DIR에서만 됩니다. 문서나 파일이 하나라도 있으면 멈춥니다)
-1. 새 프로젝트의 키 경로를 `.env`의 `GOOGLE_APPLICATION_CREDENTIALS`에, 빈 폴더를 `DATA_DIR`에 적습니다.
+**복구** (빈 Firestore·빈 DATA_DIR에서만 됩니다. 문서나 파일이 하나라도 있으면 멈춥니다)
+
+> ⚠️ **로그인 계정은 백업에 없습니다.** 백업에는 Firestore 문서(users·cases·images 등)와 파일만 들어가고,
+> Firebase Authentication의 로그인 계정은 들어가지 않습니다. `users` 문서 ID와 cases의 `registered_by`·`assignee_uid`는
+> 로그인 계정의 uid입니다.
+>
+> - **기본: 같은 Firebase 프로젝트에 복구합니다.** 콘솔에서 Firestore 문서만 비우고 로그인 계정은 그대로 둡니다.
+>   uid가 같아서 복구한 케이스의 등록자·담당자가 그대로 맞습니다.
+> - **새 프로젝트에 복구하면** `create_users.py`로 만든 계정의 uid가 새로 생겨, 복구한 케이스의 uid와 맞지 않습니다.
+>   관리자에게는 모두 보이지만 등록 담당자·검토자에게는 자기 케이스가 보이지 않습니다. 이때는 복구한 데이터를
+>   확인용으로만 쓰고, 시연 데이터는 `seed_demo.py`로 다시 넣습니다.
+
+1. `.env`의 `GOOGLE_APPLICATION_CREDENTIALS`(같은 프로젝트면 그대로)와 빈 폴더 `DATA_DIR`을 확인합니다.
 2. `uv run python scripts/backup.py --restore ~/dermapacs-backups/backup-YYYYMMDD-HHMMSS.tar.gz`
 3. `RESTORE`를 입력하면 복구합니다. 원본(originals)은 다시 읽기 전용으로 바뀝니다.
 4. `uv run python scripts/reconcile.py`로 문서·파일이 맞는지 확인합니다 (문제 0건이면 정상).
-5. 복합 색인은 백업에 들어가지 않으므로 `firestore.indexes.json` 대로 콘솔에서 다시 만듭니다.
+5. 복합 색인은 백업에 들어가지 않습니다. 같은 프로젝트면 그대로 남아 있고, 새 프로젝트면 `firestore.indexes.json` 대로 콘솔에서 다시 만듭니다.
+6. 역할별 테스트 계정으로 로그인해 자기 케이스가 보이는지 확인합니다.
