@@ -51,6 +51,18 @@
    사이드바에서 역할(등록 담당자·검토자·관리자)을 바꾸면 메뉴가 달라집니다.
 6. Git 흐름 연습: Issue를 만들고 → `docs/<번호>-team-table` 브랜치에서 위 팀원 표의 자기 GitHub 칸을 채워 → PR → 리뷰 → 병합까지 한 번 해봅니다.
 
+## 실행·테스트
+
+```bash
+uv run streamlit run app.py   # http://localhost:8080 (포트는 .streamlit/config.toml)
+uv run pytest -q              # 평소 테스트. 실제 Firestore 테스트는 건너뜀
+FIRESTORE_TEST=1 uv run pytest -q tests/test_repository_contract.py   # 실제 Firestore 공통 시험
+```
+
+- `APP_MODE=local`: 로그인 없이 사이드바에서 역할을 고르고, 메모리 저장소를 씁니다 (앱을 끄면 사라짐).
+- `APP_MODE=firebase`: P0에서 로그인해야 메뉴가 열립니다. `.env`에 `GOOGLE_APPLICATION_CREDENTIALS`(키 전체 경로)와 `FIREBASE_WEB_API_KEY`가 있어야 합니다. 키 경로가 비었거나 틀리면 화면에 원인 문장이 나옵니다.
+- `FIRESTORE_TEST=1` 시험은 `test_` 접두어 컬렉션에 쓰고 끝나면 지웁니다. 운영 데이터는 건드리지 않지만, 같은 프로젝트에 쓰므로 필요할 때만 돌립니다.
+
 ## 설정 (`.env`)
 
 | 항목 | 예 | 설명 |
@@ -113,7 +125,15 @@ docs/             AI 사용 기록, 보고서용 그림
 - 이메일 가입 기능은 꺼 두었고, 계정은 `scripts/create_users.py`로만 만듭니다.
 - Cloud Firestore: 위치 asia-northeast3(서울). 보안 규칙은 `firestore.rules`(전면 거부), 색인은 `firestore.indexes.json`.
 - 앱은 서버에서 Admin SDK로만 Firestore에 접근하고, 권한 검사는 `services/permissions.py`가 합니다.
-- 복합 색인은 콘솔에 만들어 두었습니다. 색인을 바꿀 때는 `firestore.indexes.json`도 같이 고칩니다.
+- 복합 색인 15개를 콘솔에 만들어 두었고, `firestore.indexes.json`과 같습니다. 색인을 바꿀 때는 콘솔과 파일을 같이 고칩니다.
+
+| 컬렉션 | 개수 | 필드 (모두 마지막에 정렬 필드) | 쓰는 곳 |
+| --- | --- | --- | --- |
+| `cases` | 11 | `registered_by` / `assignee_uid` / `status` / `body_site` 조합 + `registered_at` 내림차순 | P1·P2·P8 목록 (`cases.search_cases`) |
+| `audit_logs` | 3 | `action` / `result` / `actor_uid` + `at` 내림차순 | P8 감사 로그 필터 |
+| `notes` | 1 | `case_id` + `created_at` 오름차순 | 메모 패널 |
+
+색인이 없으면 화면에 `FailedPrecondition`(색인 없음)이 납니다. 백업에는 색인이 들어가지 않으므로 새 프로젝트에 복구할 때는 위 표대로 다시 만듭니다.
 
 ### 테스트 계정
 
@@ -133,6 +153,34 @@ uv run python scripts/create_users.py             # 비밀번호를 입력받아
 ```
 
 다시 실행해도 안전합니다 (이미 있는 계정은 비밀번호를 그대로 두고 역할만 맞춤).
+
+## 시연 데이터 넣기 (팀원 2 · 서버에서)
+
+시연용 모의 케이스 20개(사진 204장)를 Firestore와 `DATA_DIR`에 넣습니다. **cases가 비어 있을 때만** 들어가고, 하나라도 있으면 멈춥니다 (번호가 MC-0021부터 이어지는 것을 막음). 테스트 계정(위 `create_users.py`)이 먼저 있어야 합니다.
+
+1. 사진 올리기 (내 PC → 서버). `data_manifest/subset.csv`에서 `demo_case_no`가 1~20인 204장을 `image_name` 그대로(`ISIC_….dcm`) 한 폴더에 모아 둡니다. 서버 접속 정보는 팀장이 1:1로 알려 줍니다.
+   ```bash
+   rsync -av --progress <사진 폴더>/ <서버>:~/demo_photos/
+   ```
+2. 무엇을 넣을지 확인 (Firestore 연결·계정·사진 204장을 확인하고 아무것도 쓰지 않음)
+   ```bash
+   cd /srv/dermapacs/app
+   uv run python scripts/seed_demo.py --images-dir ~/demo_photos --dry-run
+   ```
+3. 넣기
+   ```bash
+   uv run python scripts/seed_demo.py --images-dir ~/demo_photos
+   ```
+   상태는 앱과 같은 `review.transition()`으로 바꿉니다. 지금은 접수 5 · 배정 5 · 검토 중 10이고, 완료 예정 5개(16~20번)는 처리 기능이 생긴 뒤 #80에서 완료로 바꿉니다.
+4. 정합성 확인 (문제 0건이면 종료 코드 0)
+   ```bash
+   uv run python scripts/reconcile.py                      # --json 파일경로 로 보고서 저장
+   ```
+5. 백업 (저장소 밖 폴더만 받음)
+   ```bash
+   uv run python scripts/backup.py --out ~/dermapacs-backups
+   ```
+   백업 파일은 서버와 팀장 PC 두 곳에 두고, 지난 파일은 최신 2개만 남깁니다. 다시 넣은 직후와 최종 배포 직전에 백업합니다.
 
 ## JCloud 배포 (팀원 1)
 
@@ -200,11 +248,17 @@ curl -sf http://localhost:8080/_stcore/health && echo OK   # 서버 안에서 �
 밖에서 http://s.jedutools.io:50076 이 열리는지 보고, `sudo reboot` 뒤에도 자동으로 다시 뜨는지 한 번 확인합니다 (FR-17 완료 조건).
 서비스 파일을 고쳤으면 `sudo cp …` 와 `sudo systemctl daemon-reload` 를 다시 하고 `sudo systemctl restart dermapacs` 합니다.
 
+### 재시작
+
+- 앱이 죽으면 systemd가 5초 뒤 다시 띄웁니다 (`Restart=always`, `RestartSec=5`). 재부팅 뒤에도 자동으로 시작합니다 (`enable`).
+- 데이터는 Firestore와 `DATA_DIR`(`/srv/dermapacs/data`)에 있으므로 재시작해도 남습니다. 재시작한 뒤 케이스·메모·감사 로그가 그대로 다시 보이는지 확인합니다 (FR-17).
+- 손으로 다시 띄울 때: `sudo systemctl restart dermapacs`
+
 ### 새 버전 올리기
 
 ```bash
 cd /srv/dermapacs/app
-git fetch --tags && git checkout v0.1     # 배포는 태그된 커밋으로 (첫 배포 12/2는 main)
+git fetch --tags && git checkout v0.1     # 배포는 태그된 커밋으로 (v0.1 = M1, 첫 배포 12/2는 main)
 uv sync && uv run pytest -q               # 테스트가 통과할 때만 재시작
 sudo systemctl restart dermapacs
 ```
@@ -218,6 +272,22 @@ journalctl -u dermapacs -f
 
 - `DEPLOY=1`이면 `APP_MODE=local`로는 앱이 시작되지 않습니다. 로그인 없는 로컬 모드를 바깥에 띄워 두지 않습니다.
 - RAM이 2GB라 서버에서 특징 행렬 생성 같은 무거운 작업은 하지 않습니다 (팀원 PC에서 만들어 결과만 올림).
+
+## 복구
+
+자세한 절차는 `scripts/README.md` 「백업·복구 절차」를 봅니다.
+
+```bash
+uv run python scripts/backup.py --restore ~/dermapacs-backups/backup-YYYYMMDD-HHMMSS.tar.gz
+```
+
+- **빈 Firestore·빈 `DATA_DIR`(기본은 같은 프로젝트, 로그인 계정은 백업에 없음)에서만** 복구합니다. 문서나 파일이 하나라도 있으면 아무것도 바꾸지 않고 멈춥니다.
+- 복합 색인 15개는 새 프로젝트일 때만 다시 만듭니다 (위 「Firebase 설정」 표).
+
+## 알려진 한계
+
+- **새로고침하면 로그인이 풀립니다.** 로그인 상태를 브라우저 탭의 Streamlit 세션(`st.session_state["auth.session"]`)에만 두고 쿠키에 저장하지 않기 때문입니다. 새로고침하면 P0에서 다시 로그인합니다.
+- **HTTP로만 서비스합니다 (HTTPS 아님).** 로그인 비밀번호를 포함한 내용이 암호화되지 않고 오갑니다. 테스트 계정만 쓰고, 다른 곳에서 쓰는 비밀번호는 쓰지 않습니다.
 
 ## 데이터 출처와 이용 조건
 

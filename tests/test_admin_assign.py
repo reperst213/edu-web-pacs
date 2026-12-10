@@ -118,7 +118,7 @@ def test_reopen_t6_needs_reason_and_keeps_report_revision(repo):
     assert len(repo.query(reports.revisions_col(CASE))) == 1  # 이전 판 보존
 
 
-@pytest.mark.parametrize("status", [Status.ASSIGNED, Status.IN_REVIEW, Status.RECEIVED])
+@pytest.mark.parametrize("status", [Status.ASSIGNED, Status.IN_REVIEW, Status.RECEIVED, Status.NEEDS_REWORK])
 def test_reopen_only_done(repo, status):
     make_case(repo, status, assignee="u-rev")  # 배정 → 검토 중은 T2(검토 시작)라 여기로 새면 안 됨
     with pytest.raises(InvalidTransition, match="완료"):
