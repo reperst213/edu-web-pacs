@@ -8,3 +8,11 @@ maxUploadSize = 10
 
 [browser]
 gatherUsageStats = false
+
+# 공통 테마 (디자인 캔버스 https://claude.ai/artifact/6zwAxBieky6dd7RjTwj1vp)
+[theme]
+base = "dark"
+primaryColor = "#3B7BF0"
+backgroundColor = "#0E1116"
+secondaryBackgroundColor = "#151A21"
+textColor = "#E6EAF0"
