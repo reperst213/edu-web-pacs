@@ -4,6 +4,7 @@
 """
 import numpy as np
 
+
 def apply(rgb, p: int = 6, gamma: float = 1.0):
     """RGB 사진의 채널별 색 치우침을 보정한다."""
     if rgb.ndim != 3 or rgb.shape[2] != 3 or rgb.size == 0:

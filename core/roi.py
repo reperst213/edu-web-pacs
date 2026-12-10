@@ -25,6 +25,8 @@ def roi_stats(rgb, roi=None, mask=None) -> dict:
 
     if roi is not None:
         x, y, w, h = roi.x, roi.y, roi.w, roi.h
+        if any(type(value) is not int for value in (x, y, w, h)):
+            raise ValidationError("ROI 좌표와 크기는 정수여야 합니다.")
         if w < MIN_ROI_SIZE or h < MIN_ROI_SIZE:
             raise ValidationError("ROI의 너비와 높이는 각각 8px 이상이어야 합니다.")
         if x < 0 or y < 0 or x + w > width or y + h > height:

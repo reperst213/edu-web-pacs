@@ -51,6 +51,7 @@ st.subheader("변경 이력")
 event_history(actor, case_id)
 
 st.subheader("영상")
-st.caption("준비 중 · 영상 썸네일 (images 서비스, 팀원 2)")
+if st.button("등록 영상 보기"):
+    st.switch_page("pages/p5_viewer.py", query_params={"case_id": case_id})
 
 notes_panel(actor, case_id, case_status=case["status"])  # "메모" 제목은 패널이 그린다
