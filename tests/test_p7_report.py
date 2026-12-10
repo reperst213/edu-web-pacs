@@ -6,7 +6,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from repositories.memory_repo import MemoryRepository
-from services import audit, cases, reports
+from services import audit, cases, reports, review
 from services.errors import PermissionDenied
 from services.types import Actor
 from ui.common import BANNER
@@ -23,7 +23,7 @@ T0 = datetime(2026, 12, 3, 1, 0, tzinfo=timezone.utc)  # KST 10:00
 @pytest.fixture
 def repo():
     r = MemoryRepository()
-    for svc in (cases, reports, audit):
+    for svc in (cases, reports, audit, review):
         svc.configure(r)
     r.create("cases", CASE, {
         "case_id": CASE, "exam_type": "dermoscopy", "body_site": "torso",
@@ -35,7 +35,7 @@ def repo():
     r.create("processing_runs", "run-p", {"case_id": CASE, "state": "pending"})
     r.create("processing_runs", "run-x", {"case_id": "MC-0002", "state": "committed"})
     yield r
-    for svc in (cases, reports, audit):
+    for svc in (cases, reports, audit, review):
         svc.configure(None)
 
 
@@ -150,6 +150,22 @@ def test_without_case_id_asks_for_it(repo):
     assert at.title[0].value == "리포트" and not at.exception
 
 
+def test_case_id_input_stays_and_switches_case(repo):
+    repo.create("cases", "MC-0002", {
+        "case_id": "MC-0002", "exam_type": "dermoscopy", "body_site": "lower extremity",
+        "registered_by": REG.uid, "registered_at": T0, "assignee_uid": REV.uid,
+        "status": "IN_REVIEW", "version": 1, "image_count": 0, "is_mock": True})
+    at = open_page()
+    box = next(t for t in at.text_input if t.label == "케이스 ID")
+    assert box.value == CASE                                   # 연 뒤에도 입력칸이 남고 지금 ID가 들어 있음
+    box.input("MC-0002")
+    button(at, "리포트 열기").click().run()
+    assert not at.exception
+    assert at.query_params["case_id"] == "MC-0002"
+    assert any(c.value.startswith("MC-0002 · ") for c in at.caption)
+    assert next(t for t in at.text_input if t.label == "케이스 ID").value == "MC-0002"
+
+
 def test_assigned_reviewer_writes_and_saves(repo):
     at = open_page()
     assert not at.exception
@@ -157,7 +173,7 @@ def test_assigned_reviewer_writes_and_saves(repo):
         "run-a · IMG-1", "run-b · A1 0.1 · IMG-1 · 2026-12-03 10:00"]
     at.text_area[0].input("경계가 불규칙함")
     multiselect(at, "사용한 처리 이력").select("run-b")
-    at.button[0].click().run()  # 폼 제출 "초안 저장"
+    button(at, "초안 저장").click().run()  # 폼 제출
     assert not at.exception and not at.error
     saved = repo.get("reports", CASE)
     assert saved["findings"] == "경계가 불규칙함" and saved["used_run_ids"] == ["run-b"]
@@ -198,3 +214,94 @@ def test_other_reviewer_sees_permission_error(repo):
 def test_unknown_case_shows_error(repo):
     at = open_page(case_id="MC-9999")
     assert any("찾을 수 없습니다" in e.value for e in at.error)
+
+
+# ── #34 남은 일: ISIC 참고 사례, 이전 판, 확정 버튼 ─────────────────
+
+T_REOPEN = datetime(2026, 12, 4, 2, 0, tzinfo=timezone.utc)  # KST 11:00
+
+
+def test_isic_reference_id_is_its_own_name(repo):
+    repo.create("images", "ISIC_0015719", {"source_name": "다른 이름"})  # 찾지 않으므로 무시됨
+    reports.save_draft(REV, CASE, "", [], ["ISIC_0015719", "IMG-x"])
+    names = reports.reference_names(REV, CASE)
+    assert names == {"ISIC_0015719": "", "IMG-x": ""}
+    assert reports.reference_label("ISIC_0015719", names) == "ISIC_0015719"
+    md = reports.to_markdown(repo.get("cases", CASE), reports.get_report(REV, CASE), banner=BANNER, ref_names=names)
+    assert "- ISIC_0015719\n- IMG-x\n" in md
+
+
+def make_revisions(repo, n=2):
+    """확정 → 재오픈을 n번 해서 이전 판을 만든다 (판마다 소견이 다름)."""
+    for i in range(1, n + 1):
+        reports.save_draft(REV, CASE, f"소견 {i}", ["run-b"], ["ISIC_000000{i}"])
+        repo.run_transaction(lambda tx: reports.finalize(tx, REV, CASE, at=T0))
+        repo.run_transaction(lambda tx, i=i: reports.reopen(tx, ADMIN, CASE, reason=f"사유 {i}",
+                                                            at=T_REOPEN.replace(hour=2 + i)))
+
+
+def test_list_revisions_newest_first_and_needs_case_read(repo):
+    make_revisions(repo)
+    revs = reports.list_revisions(REG, CASE)
+    assert [(r["findings"], r["reason"]) for r in revs] == [("소견 2", "사유 2"), ("소견 1", "사유 1")]
+    with pytest.raises(PermissionDenied):
+        reports.list_revisions(OTHER_REV, CASE)
+
+
+def test_page_shows_revisions(repo):
+    make_revisions(repo)
+    at = open_page(REG)
+    assert not at.exception
+    assert any("이전 판 · 2개" in h.value for h in at.subheader)
+    labels = [e.label for e in at.expander]
+    assert len(labels) == 2 and "사유 2" in labels[0] and "확정 2026-12-03 10:00" in labels[0]
+    assert "소견 2" in [t.value for t in at.text]
+
+
+def confirm_button(at):
+    return next((b for b in at.button if b.label == "리포트 확정 · 검토 완료"), None)
+
+
+def test_reviewer_confirms_and_case_is_done(repo):
+    reports.save_draft(REV, CASE, "경계가 불규칙함", ["run-b"], [])
+    at = open_page()
+    confirm_button(at).click().run()
+    assert not at.exception and not at.error
+    assert repo.get("cases", CASE)["status"] == "DONE"
+    assert repo.get("reports", CASE)["finalized_by"] == REV.uid
+    assert any("확정된 리포트" in x.value for x in at.success)
+    assert confirm_button(at) is None and len(at.text_area) == 0
+
+
+def test_confirm_without_committed_run_shows_service_reason(repo):
+    for run_id in ("run-a", "run-b"):
+        repo.update("processing_runs", run_id, {"state": "failed"})
+    reports.save_draft(REV, CASE, "소견", [], [])
+    at = open_page()
+    confirm_button(at).click().run()
+    assert [e.value for e in at.error] == ["처리 이력이 1건 이상 있어야 완료할 수 있습니다."]
+    assert repo.get("cases", CASE)["status"] == "IN_REVIEW"
+
+
+def test_confirm_without_findings_shows_service_reason(repo):
+    at = open_page()
+    confirm_button(at).click().run()
+    assert [e.value for e in at.error] == ["리포트 소견을 작성해야 완료할 수 있습니다."]
+    assert repo.get("cases", CASE)["status"] == "IN_REVIEW"
+
+
+def test_confirm_conflict_shows_notice_and_reloads(repo):
+    reports.save_draft(REV, CASE, "소견", ["run-b"], [])
+    at = open_page()
+    repo.update("cases", CASE, {"version": 4})  # 화면을 연 뒤 다른 사람이 바꿈
+    confirm_button(at).click().run()
+    assert any("다른 사용자가 먼저 변경" in w.value and "새로 읽었습니다" in w.value for w in at.warning)
+    assert repo.get("cases", CASE)["status"] == "IN_REVIEW"
+    confirm_button(at).click().run()  # 새로 읽은 version으로 다시
+    assert repo.get("cases", CASE)["status"] == "DONE"
+
+
+@pytest.mark.parametrize("actor", [REG, ADMIN])
+def test_no_confirm_button_for_others(repo, actor):
+    at = open_page(actor)
+    assert confirm_button(at) is None
