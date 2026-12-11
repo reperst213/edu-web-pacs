@@ -162,6 +162,17 @@ def get_actor() -> Actor | None:
     return Actor(uid=uid, role=role, email=user.get("email", session.email))
 
 
+def user_emails(uids) -> dict[str, str]:
+    """화면 표시용: uid → 이메일. 문서가 없거나 이메일이 비면 uid 그대로 (P4 담당자·등록자 표시)."""
+    if _repo is None:
+        raise RuntimeError("auth.configure(repo)를 먼저 호출해야 합니다.")
+    out: dict[str, str] = {}
+    for uid in dict.fromkeys(u for u in uids if u):
+        user = _repo.get("users", uid) or {}
+        out[uid] = user.get("email") or uid
+    return out
+
+
 def sign_out() -> None:
     state = _state()
     for key in [k for k in state.keys() if str(k).startswith("auth.")]:

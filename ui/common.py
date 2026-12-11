@@ -66,6 +66,15 @@ def mono(text) -> str:
 
 
 
+MUTED = "#8A94A3"
+
+
+def field(label: str, value_html: str) -> str:
+    """작은 회색 제목 + 값 (HTML). 값은 이미 안전한 HTML이어야 한다 (mono·status_chip 결과나 escape한 글자)."""
+    return (f'<div style="margin-bottom:10px;"><div style="color:{MUTED};font-size:0.78rem;">'
+            f'{html.escape(label)}</div><div style="font-size:0.95rem;">{value_html}</div></div>')
+
+
 def require_actor() -> Actor:
     """로그인한 사용자를 돌려준다. 없으면 안내 후 페이지 실행을 멈춘다."""
     actor = st.session_state.get("auth.actor")
