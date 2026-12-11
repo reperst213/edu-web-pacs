@@ -90,6 +90,10 @@ def _params(algorithm: str, params: dict) -> dict:
     return merged
 
 
+def _retryable(record: dict) -> bool:
+    return record.get("state") == "failed" and record.get("retryable") is True
+
+
 def run(actor: Actor, image_id: str, algorithm: str, params: dict,
         roi: Roi | None = None) -> RunResult:
     repo = _repository()
@@ -111,7 +115,7 @@ def run(actor: Actor, image_id: str, algorithm: str, params: dict,
         raise ValidationError("알고리즘 설정에 올바른 값을 입력하세요.") from exc
     run_id = hashlib.sha1(encoded).hexdigest()
     existing = repo.get(COLLECTION, run_id)
-    if existing is not None:
+    if existing is not None and not _retryable(existing):
         return _existing(run_id, existing)
 
     rgb = images.load_preview(actor, image_id)
@@ -123,11 +127,24 @@ def run(actor: Actor, image_id: str, algorithm: str, params: dict,
         "params": params, "roi": rect, "result_path": files.relative(path),
         "actor_uid": actor.uid, "created_at": datetime.now(timezone.utc), "state": "pending",
     }
-    try:
-        repo.create(COLLECTION, run_id, document)
-    except AlreadyExists:
-        return _existing(run_id, repo.get(COLLECTION, run_id))
+    if existing is None:
+        try:
+            repo.create(COLLECTION, run_id, document)
+        except AlreadyExists:
+            return _existing(run_id, repo.get(COLLECTION, run_id))
+    else:
+        def claim_retry(tx: Repository) -> dict | None:
+            current = tx.get(COLLECTION, run_id)
+            if current is not None and _retryable(current):
+                tx.update(COLLECTION, run_id, {**document, "retryable": False, "reason": ""})
+                return None
+            return current or {"state": "pending"}
 
+        occupied = repo.run_transaction(claim_retry)
+        if occupied is not None:
+            return _existing(run_id, occupied)
+
+    saving_result = False
     try:
         try:
             result, mask, info = _apply(rgb, algorithm, params)
@@ -141,6 +158,7 @@ def run(actor: Actor, image_id: str, algorithm: str, params: dict,
         if mask is not None:
             stats["mask_area_ratio"] = float(mask.mean())
         stats["before"] = roi_stats(rgb, mask=mask) if mask is not None and roi is None else before
+        saving_result = True
         _save_result(path, result)
 
         def commit(tx: Repository) -> None:
@@ -159,7 +177,10 @@ def run(actor: Actor, image_id: str, algorithm: str, params: dict,
                 return _existing(run_id, current)
             if path.exists():
                 files.move_to_orphans(path)
-            repo.update(COLLECTION, run_id, {"state": "failed", "reason": str(exc)})
+            retryable = saving_result or isinstance(exc, (PermissionDenied, StorageError, OSError))
+            repo.update(COLLECTION, run_id, {
+                "state": "failed", "reason": str(exc), "retryable": retryable,
+            })
         except Exception:
             logger.exception("처리 실패 이력 정리 실패 (%s)", run_id)
         if isinstance(exc, (ValidationError, ProcessingFailed, PermissionDenied)):

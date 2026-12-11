@@ -91,3 +91,49 @@ def test_p5_displays_registered_dicom_and_loads_saved_settings(registered_image,
     next(button for button in app.button if button.label == "이전 결과·설정 불러오기").click().run()
     assert not app.exception
     assert next(slider for slider in app.slider if slider.label == "색 보정 p").value == 4
+
+
+def test_retries_same_run_after_result_storage_error(registered_image, monkeypatch):
+    from services.errors import StorageError
+
+    repo, _, image_id = registered_image
+    with monkeypatch.context() as patch:
+        def fail_save(path, rgb):
+            raise OSError("simulated disk failure")
+
+        patch.setattr(processing, "_save_result", fail_save)
+        with pytest.raises(StorageError):
+            processing.run(REVIEW, image_id, "A1", {})
+    [failed] = repo.query("processing_runs")
+    assert failed["state"] == "failed"
+
+    result = processing.run(REVIEW, image_id, "A1", {})
+    assert result.run_id == failed["_id"] and not result.reused
+    [committed] = repo.query("processing_runs")
+    assert committed["state"] == "committed"
+
+
+def test_reassigned_reviewer_can_retry_same_run(registered_image, monkeypatch):
+    repo, case_id, image_id = registered_image
+    new_reviewer = Actor("next-reviewer", "reviewer")
+    save_result = processing._save_result
+
+    def save_then_reassign(path, rgb):
+        save_result(path, rgb)
+        repo.update("cases", case_id, {"assignee_uid": new_reviewer.uid})
+
+    with monkeypatch.context() as patch:
+        patch.setattr(processing, "_save_result", save_then_reassign)
+        with pytest.raises(PermissionDenied):
+            processing.run(REVIEW, image_id, "A1", {})
+
+    [failed] = repo.query("processing_runs")
+    assert failed["state"] == "failed" and failed["retryable"]
+    with pytest.raises(PermissionDenied):
+        processing.run(REVIEW, image_id, "A1", {})
+
+    result = processing.run(new_reviewer, image_id, "A1", {})
+    assert result.run_id == failed["_id"] and not result.reused
+    [committed] = repo.query("processing_runs")
+    assert committed["state"] == "committed"
+    assert committed["actor_uid"] == new_reviewer.uid
