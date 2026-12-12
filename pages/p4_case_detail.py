@@ -45,7 +45,8 @@ def history_list(actor, case_id: str) -> None:
     for e in reversed(events[-8:]):  # 최근 것부터 8건
         who = emails.get(e.get("actor_uid"), e.get("actor_uid") or "-")
         st.markdown(f"**{status_label(e.get('from_status'))} → {status_label(e.get('to_status'))}**")
-        st.caption(" · ".join(x for x in (who, fmt_time(e.get("at")), e.get("reason") or "") if x))
+        when = fmt_time(e.get("at")).replace("-", "\u2011").replace(" ", "\u00a0")  # 날짜가 줄 중간에서 쪼개지지 않게
+        st.caption(" · ".join(x for x in (who, when, e.get("reason") or "") if x))
 
 
 actor = require_actor()
