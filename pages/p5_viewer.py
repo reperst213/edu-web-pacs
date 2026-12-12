@@ -52,7 +52,7 @@ def show_comparison(original, result, roi, image_id):
             figure.add_shape(type="rect", x0=roi.x - 0.5, y0=roi.y - 0.5,
                              x1=roi.x + roi.w - 0.5, y1=roi.y + roi.h - 0.5,
                              line=dict(color="#00A6FB", width=2), row=1, col=column)
-    figure.update_layout(height=460, margin=dict(l=10, r=10, t=40, b=10), uirevision=image_id)
+    figure.update_layout(height=460, margin=dict(l=10, r=10, t=72, b=10), uirevision=image_id)
     st.plotly_chart(figure, width="stretch", config={"displayModeBar": True})
 
 

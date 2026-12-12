@@ -125,7 +125,7 @@ def case_bar(actor: Actor, case: dict, active: str) -> None:
     except Exception:
         emails = {}
     assignee = case.get("assignee_uid")
-    head, actions = st.columns([3, 2], vertical_alignment="center")
+    head, actions = st.columns([3, 2], vertical_alignment="top")
     meta = (f"{html.escape(cases.EXAM_TYPES.get(case.get('exam_type'), case.get('exam_type') or '-'))} · "
             f"{html.escape(cases.body_site_label(case.get('body_site')))} · 영상 {mono(case.get('image_count', 0))}장"
             f" · 담당 {mono(emails.get(assignee, assignee) if assignee else '미배정')}"

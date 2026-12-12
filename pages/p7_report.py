@@ -55,11 +55,19 @@ if reports.can_write(actor, case, report):
         findings = st.text_area("소견", value=report["findings"], height=200,
                                 max_chars=reports.MAX_FINDINGS)
         run_options = list(labels) + [r for r in report["used_run_ids"] if r not in labels]
-        used = st.multiselect("사용한 처리 이력", run_options, default=report["used_run_ids"],
-                              format_func=lambda r: labels.get(r, r))
-        refs = st.multiselect("참고 사례 (P6 유사 병변 검색에서 고름)", report["reference_image_ids"],
-                              default=report["reference_image_ids"],
-                              format_func=lambda i: reports.reference_label(i, ref_names))
+        if run_options:
+            used = st.multiselect("사용한 처리 이력", run_options, default=report["used_run_ids"],
+                                  format_func=lambda r: labels.get(r, r), placeholder="처리 이력 고르기")
+        else:  # 빈 목록이면 Streamlit이 영어 안내(No options to select)를 띄운다
+            used = []
+            st.caption("사용한 처리 이력 · 아직 없음 — 뷰어에서 처리하면 여기서 고를 수 있습니다.")
+        if report["reference_image_ids"]:
+            refs = st.multiselect("참고 사례 (P6 유사 병변 검색에서 고름)", report["reference_image_ids"],
+                                  default=report["reference_image_ids"],
+                                  format_func=lambda i: reports.reference_label(i, ref_names))
+        else:
+            refs = []
+            st.caption("참고 사례 · 아직 없음 — 유사 병변 탭에서 고르면 여기에 들어옵니다.")
         if st.form_submit_button("초안 저장"):
             try:
                 reports.save_draft(actor, case_id, findings, used, refs)
@@ -68,8 +76,6 @@ if reports.can_write(actor, case, report):
             else:
                 st.toast("리포트 초안을 저장했습니다.")
                 st.rerun()
-    if not runs:
-        st.caption("완료된 처리 이력이 아직 없습니다. P5 뷰어에서 처리하면 여기서 고를 수 있습니다.")
 else:
     st.subheader("소견")
     st.text(report["findings"] or "(아직 작성하지 않음)")  # 사용자가 쓴 글은 Markdown으로 해석하지 않는다

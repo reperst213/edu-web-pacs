@@ -13,10 +13,40 @@ from services.errors import AppError
 from ui.case_nav import P5, case_bar, current_case
 from ui.common import require_actor, show_error
 from ui.notes_panel import notes_panel  # 팀원 1 (#43)
-from ui.review_panels import event_history
+from ui.review_panels import fmt_time, status_label
 
 THUMB = 160        # 썸네일 긴 변(px)
 MAX_THUMBS = 12    # 처리용 사본을 읽으므로 한 화면에 이만큼만 (서버 RAM 2GB)
+
+THUMB_COLS = 4  # 6칸이면 좁은 화면에서 파일 이름이 세 줄로 쪼개짐
+
+
+def thumb_caption(doc: dict) -> str:
+    """썸네일 아래 이름. ISIC 사진은 번호만 (ISIC_0245258 → 0245258) 보여 줄바꿈을 막는다."""
+    name = doc.get("source_name") or doc["_id"]
+    return name.removeprefix("ISIC_")
+
+
+def history_list(actor, case_id: str) -> None:
+    """변경 이력을 좁은 칸에 맞게 한 건에 두 줄로: '접수 → 배정' / 실행자 · 시각 · 사유."""
+    from services import auth
+    try:
+        events = review.list_events(actor, case_id)
+    except AppError as e:
+        show_error(e)
+        return
+    if not events:
+        st.caption("변경 이력이 없습니다.")
+        return
+    try:
+        emails = auth.user_emails([e.get("actor_uid") for e in events])
+    except Exception:
+        emails = {}
+    for e in reversed(events[-8:]):  # 최근 것부터 8건
+        who = emails.get(e.get("actor_uid"), e.get("actor_uid") or "-")
+        st.markdown(f"**{status_label(e.get('from_status'))} → {status_label(e.get('to_status'))}**")
+        st.caption(" · ".join(x for x in (who, fmt_time(e.get("at")), e.get("reason") or "") if x))
+
 
 actor = require_actor()
 case_id = current_case()
@@ -47,15 +77,14 @@ with main:
         if link.button("뷰어에서 열기 →", type="tertiary", disabled=not image_docs, key="auth.p4.viewer"):
             st.switch_page(P5, query_params={"case_id": case_id})
         if image_docs:
-            cols = st.columns(6)
+            cols = st.columns(THUMB_COLS)
             for i, doc in enumerate(image_docs[:MAX_THUMBS]):
                 try:
                     thumb = Image.fromarray(images.load_preview(actor, doc["_id"]))
                     thumb.thumbnail((THUMB, THUMB))
-                    cols[i % 6].image(np.asarray(thumb), caption=doc.get("source_name") or doc["_id"],
-                                      width="stretch")
+                    cols[i % THUMB_COLS].image(np.asarray(thumb), caption=thumb_caption(doc), width="stretch")
                 except Exception:
-                    cols[i % 6].caption(f"{doc['_id']} (미리보기 없음)")
+                    cols[i % THUMB_COLS].caption(f"{doc['_id']} (미리보기 없음)")
             if len(image_docs) > MAX_THUMBS:
                 st.caption(f"외 {len(image_docs) - MAX_THUMBS}장은 뷰어에서 볼 수 있습니다.")
         else:
@@ -78,4 +107,4 @@ with side:
             st.caption("완료된 처리 이력이 없습니다. 뷰어에서 처리하면 여기에 남습니다.")
     with st.container(border=True):
         st.markdown("**변경 이력**")
-        event_history(actor, case_id)
+        history_list(actor, case_id)
