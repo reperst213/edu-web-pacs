@@ -167,7 +167,11 @@ uv run python scripts/create_users.py             # 비밀번호를 입력받아
 1. 사진 올리기 (내 PC → 서버). `data_manifest/subset.csv`에서 `demo_case_no`가 1~20인 204장을 `image_name` 그대로(`ISIC_….dcm`) 한 폴더에 모아 둡니다. 서버 접속 정보는 팀장이 1:1로 알려 줍니다.
    - 원본 받기: ISIC 2020 공식 페이지(https://doi.org/10.34970/2020-DS01) Training Data의 "DICOM Corrected (23.0GB)" zip
    - `uv run python scripts/select_subset.py extract --zip <zip> --out <폴더>` → `subset.csv`의 1,260장만 꺼냅니다(시연 204장 포함)
-   - 압축을 이미 푼 `train/` 폴더가 있으면 그 폴더를 `--images-dir`에 바로 써도 됩니다
+   - 압축을 이미 푼 `train/` 폴더가 있으면 꺼내지 않고 시연 204장만 골라 올립니다:
+     ```bash
+     python3 -c "import csv; [print(r['image_name'] + '.dcm') for r in csv.DictReader(open('data_manifest/subset.csv', encoding='utf-8')) if r['demo_case_no']]" > demo_files.txt
+     rsync -av --files-from=demo_files.txt <train 폴더>/ <서버>:~/demo_photos/
+     ```
    ```bash
    rsync -av --progress <사진 폴더>/ <서버>:~/demo_photos/
    ```
