@@ -134,8 +134,8 @@ def case_bar(actor: Actor, case: dict, active: str) -> None:
     head.markdown(
         f'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;">'
         f'<span style="font-size:1.35rem;font-weight:600;">{mono(case_id)}</span>{status_chip(case.get("status"))}'
-        f'<span style="color:#8A94A3;">{mono("v" + str(case.get("version")))}</span></div>'
-        f'<div style="color:#C7CFDB;font-size:0.85rem;margin-top:4px;">{meta}</div>',
+        f'<span style="color:#8E949B;">{mono("v" + str(case.get("version")))}</span></div>'
+        f'<div style="color:#AEB4BB;font-size:0.85rem;margin-top:4px;">{meta}</div>',
         unsafe_allow_html=True)
     with actions:
         status_buttons(actor, case)

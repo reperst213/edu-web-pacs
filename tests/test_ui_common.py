@@ -5,8 +5,8 @@ from streamlit.testing.v1 import AppTest
 from services.types import STATUS_LABELS, Status
 from ui import common
 
-COLORS = {"RECEIVED": "#A3ADBB", "ASSIGNED": "#7FB0FF", "IN_REVIEW": "#F2C14E",
-          "NEEDS_REWORK": "#F0905A", "DONE": "#5CCB9A"}
+COLORS = {"RECEIVED": "#8E949B", "ASSIGNED": "#7D9CC4", "IN_REVIEW": "#C4A66A",
+          "NEEDS_REWORK": "#C48A73", "DONE": "#7FA58C"}  # 12/12 차분한 그래파이트: 채도 낮은 상태 점
 
 
 @pytest.mark.parametrize("value", list(COLORS))
@@ -35,7 +35,7 @@ def test_mono_wraps_in_plex_mono_and_escapes(value, shown):
     assert out.endswith(f">{shown}</span>")
 
 
-def test_show_banner_dark_strip_and_fonts_once():
+def test_show_banner_quiet_strip_and_fonts_once():
     def page():
         from ui.common import show_banner
         show_banner()
@@ -47,5 +47,5 @@ def test_show_banner_dark_strip_and_fonts_once():
     block = html_blocks[0]
     assert block.count("fonts.googleapis.com") == 1
     assert "Noto+Sans+KR" in block and "IBM+Plex+Mono" in block
-    assert "background:#0B0D11" in block and "color:#C9A45C" in block
+    assert f"background:{common.BANNER_BG}" in block and f"color:{common.BANNER_FG}" in block
     assert common.BANNER in block

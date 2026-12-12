@@ -20,16 +20,19 @@ from services.types import ROLE_LABELS, STATUS_LABELS, Actor, Status
 BANNER = "교육용 모의 케이스 · 진단용 아님 · 데이터: ISIC 2020 Challenge Dataset (CC BY-NC)"
 logger = logging.getLogger("dermapacs")
 
-BANNER_BG = "#0B0D11"
-BANNER_FG = "#C9A45C"
+BANNER_BG = "#111315"   # 바탕과 같게: 안내 띠는 눈에 띄지 않는 한 줄
+BANNER_FG = "#7D838A"
 STATUS_COLORS: dict[Status, str] = {
-    Status.RECEIVED: "#A3ADBB",
-    Status.ASSIGNED: "#7FB0FF",
-    Status.IN_REVIEW: "#F2C14E",
-    Status.NEEDS_REWORK: "#F0905A",
-    Status.DONE: "#5CCB9A",
+    # 채도를 낮춘 색 (상태 점에만 쓴다)
+    Status.RECEIVED: "#8E949B",
+    Status.ASSIGNED: "#7D9CC4",
+    Status.IN_REVIEW: "#C4A66A",
+    Status.NEEDS_REWORK: "#C48A73",
+    Status.DONE: "#7FA58C",
 }
-UNKNOWN_COLOR = "#6B7380"
+UNKNOWN_COLOR = "#5F656C"
+LINE = "#25282C"        # 선·패널 테두리
+CHIP_TEXT = "#C9CDD2"
 MONO_FONT = "'IBM Plex Mono', ui-monospace, monospace"
 FONTS_CSS = (
     '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
@@ -40,9 +43,10 @@ FONTS_CSS = (
     "h1 {font-size: 1.35rem !important; font-weight: 700 !important; padding-top: 0.25rem !important;}"
     "h2 {font-size: 1.05rem !important;} h3 {font-size: 0.95rem !important;}"
     ".block-container {padding-top: 4.25rem !important; max-width: 100% !important;}"  # 위 머리줄(stHeader)에 가리지 않게
-    "[data-testid='stSidebar'] {background: #11151B; border-right: 1px solid #222A35;}"
-    "[data-testid='stVerticalBlockBorderWrapper'] {border-color: #222A35 !important;}"
-    "hr {border-color: #222A35 !important; margin: 0.5rem 0 1rem !important;}"
+    "[data-testid='stSidebar'] {background: #111315; border-right: 1px solid #25282C;}"
+    "[data-testid='stVerticalBlockBorderWrapper'] {border-color: #25282C !important;}"
+    "hr {border-color: #25282C !important; margin: 0.5rem 0 1rem !important;}"
+    "h1, h2, h3 {font-weight: 600 !important;}"
     "</style>"
 )
 
@@ -51,15 +55,15 @@ def show_banner() -> None:
     """상단 안내 띠 + 글꼴 CSS. app.py가 매 실행 한 번 부른다."""
     st.markdown(
         FONTS_CSS
-        + f'<div style="background:{BANNER_BG};color:{BANNER_FG};padding:4px 12px;'
-          f'border-bottom:1px solid #222A35;font-size:0.78rem;">{html.escape(BANNER)}</div>',
+        + f'<div style="background:{BANNER_BG};color:{BANNER_FG};padding:4px 0;'
+          f'border-bottom:1px solid {LINE};font-size:0.78rem;">{html.escape(BANNER)}</div>',
         unsafe_allow_html=True)
 
 
 def show_brand() -> None:
     """사이드바 맨 위 이름 (로고 대신 글자)."""
     st.markdown('<div style="font-weight:700;font-size:1rem;padding:0 0 8px;">DermaPACS'
-                '<span style="color:#8A94A3;font-weight:500;">-Edu</span></div>', unsafe_allow_html=True)
+                '<span style="color:#7D838A;font-weight:500;">-Edu</span></div>', unsafe_allow_html=True)
 
 
 def status_chip(status: Status | str) -> str:
@@ -70,7 +74,7 @@ def status_chip(status: Status | str) -> str:
     except ValueError:
         color, label = UNKNOWN_COLOR, str(status)
     return (f'<span style="display:inline-flex;align-items:center;gap:6px;padding:1px 8px;border-radius:999px;'
-            f'border:1px solid {color}55;background:{color}14;color:{color};font-size:0.8rem;white-space:nowrap;">'
+            f'border:1px solid #2E3237;color:{CHIP_TEXT};font-size:0.8rem;white-space:nowrap;">'
             f'<span style="width:6px;height:6px;border-radius:50%;background:{color};display:inline-block;">'
             f'</span>{html.escape(label)}</span>')
 
@@ -81,7 +85,7 @@ def mono(text) -> str:
 
 
 
-MUTED = "#8A94A3"
+MUTED = "#8E949B"
 
 
 def field(label: str, value_html: str) -> str:

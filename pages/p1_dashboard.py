@@ -41,7 +41,7 @@ def table_rows(rows: list[dict]) -> list[dict]:
 
 
 def status_counts(rows: list[dict]) -> None:
-    """상태별 건수 5칸 (색 숫자)."""
+    """상태별 건수 5칸 (라벨 앞 상태 점, 숫자는 본문 색)."""
     by = {s: 0 for s in Status}
     for c in rows:
         try:
@@ -50,8 +50,11 @@ def status_counts(rows: list[dict]) -> None:
             pass
     for col, s in zip(st.columns(len(Status)), Status):
         with col.container(border=True):
-            st.markdown(f'<div style="font-size:0.78rem;color:#8A94A3;">{STATUS_LABELS[s]}</div>'
-                        f'<div style="font-size:1.4rem;color:{STATUS_COLORS[s]};">{mono(by[s])}</div>',
+            st.markdown(f'<div style="font-size:0.78rem;color:#8E949B;">'
+                        f'<span style="display:inline-block;width:6px;height:6px;border-radius:50%;'
+                        f'background:{STATUS_COLORS[s]};margin-right:6px;vertical-align:middle;"></span>'
+                        f'{STATUS_LABELS[s]}</div>'
+                        f'<div style="font-size:1.4rem;">{mono(by[s])}</div>',
                         unsafe_allow_html=True)
 
 
