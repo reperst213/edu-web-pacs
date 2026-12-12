@@ -14,6 +14,7 @@ from services import images, permissions, processing, review
 from services.errors import AppError
 from services.types import Roi
 from ui.common import require_actor, show_error
+from ui.case_nav import case_bar, current_case  # 팀원 1 (12/12, #110)
 
 OPTIONS = {"A1": "A1 색 보정", "A2": "A2 털 제거", "A3": "A3 병변 분할", "PIPELINE": "A1 → A2 → A3"}
 SECTIONS = {"A1": "color_constancy", "A2": "hair_removal", "A3": "segmentation"}
@@ -116,13 +117,10 @@ def restore(run, prefix):
 
 def main():
     actor = require_actor()
-    st.title("뷰어 · 처리")
-    case_id = st.text_input("케이스 ID", value=st.query_params.get("case_id", ""), placeholder="MC-0001").strip()
-    if not case_id:
-        st.info("케이스 ID를 입력하면 등록된 영상을 볼 수 있습니다.")
-        return
+    case_id = current_case()  # 주소 → 이번 세션에 연 케이스 (12/12 PACS형, 팀장 적용 #110)
     try:
         case = review.load_case(actor, case_id)
+        case_bar(actor, case, "뷰어 · 처리")
         registered = processing.list_case_images(actor, case_id)
         if not registered:
             st.info("이 케이스에 등록된 영상이 없습니다.")
