@@ -1,7 +1,7 @@
 """P7 리포트 (FR-12, 계획서 9장). 담당: 팀원 1 (11/29 #34 재배정) · 12/8.
 
-- 케이스는 주소의 ?case_id=로 받는다 (계획서 17.5). 케이스 ID 입력칸은 리포트를 연 뒤에도 남아
-  다른 케이스로 바로 바꿀 수 있다 (12/8 화면 점검 3번).
+- 케이스는 ui.case_nav.current_case() (주소 → 이번 세션에 연 케이스), 맨 위는 공통 케이스 바 (12/12 PACS형).
+  다른 케이스는 케이스 바의 이전·다음이나 목록에서 연다.
 - 소견·사용한 처리 이력·참고 사례를 reports.save_draft()로 저장한다.
   작성은 note.write(배정된 검토자 + 검토 중)만, 그 외에는 조회만. 입력 칸을 숨기는 것은 화면 편의이고
   거부는 서비스가 한다.
@@ -16,20 +16,12 @@ import streamlit as st
 
 from services import cases, reports, review
 from services.errors import ConcurrentUpdate
-from services.types import STATUS_LABELS, Status
+from services.types import Status
+from ui.case_nav import case_bar, current_case
 from ui.common import BANNER, require_actor, show_error
 
 actor = require_actor()
-st.title("리포트")
-
-case_id = (st.query_params.get("case_id") or "").strip()
-c_id, c_open = st.columns([3, 1], vertical_alignment="bottom")
-entered = c_id.text_input("케이스 ID", value=case_id, placeholder="MC-0001").strip()
-if c_open.button("리포트 열기") and entered and entered != case_id:
-    st.query_params["case_id"] = entered
-    st.rerun()
-if not case_id:
-    st.stop()
+case_id = current_case()
 
 NOTICE = f"auth.p7_notice.{case_id}"
 SEEN = f"auth.p7_seen_version.{case_id}"  # 지난 화면에 보여 준 케이스 version
@@ -48,8 +40,7 @@ except Exception as e:
 seen_version = st.session_state.get(SEEN, case["version"])
 st.session_state[SEEN] = case["version"]
 
-st.caption(f"{case_id} · {STATUS_LABELS[Status(case['status'])]} · "
-           f"{cases.body_site_label(case.get('body_site'))}")
+case_bar(actor, case, "리포트")
 if report.get("finalized_at"):
     st.success(f"확정된 리포트입니다 ({reports.format_kst(report['finalized_at'])}). 고칠 수 없습니다.")
 elif report["version"]:
@@ -124,6 +115,3 @@ for rev in revisions:
                                          or "없음"))
         st.caption("참고 사례: " + (", ".join(reports.reference_label(i, ref_names)
                                           for i in rev.get("reference_image_ids") or []) or "없음"))
-
-if st.button("케이스 상세로"):
-    st.switch_page("pages/p4_case_detail.py", query_params={"case_id": case_id})

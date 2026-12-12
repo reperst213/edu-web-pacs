@@ -35,7 +35,15 @@ FONTS_CSS = (
     '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
     'family=Noto+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">'
     "<style>html, body, [class*='css'], .stMarkdown, .stText, button, input, textarea "
-    "{font-family: 'Noto Sans KR', sans-serif;} .dp-mono {font-family: " + MONO_FONT + ";}</style>"
+    "{font-family: 'Noto Sans KR', sans-serif;} .dp-mono {font-family: " + MONO_FONT + ";}"
+    # PACS형 화면 (디자인 캔버스 12/12): 제목을 작게, 본문을 촘촘하게, 선·패널 색을 캔버스에 맞춘다
+    "h1 {font-size: 1.35rem !important; font-weight: 700 !important; padding-top: 0.25rem !important;}"
+    "h2 {font-size: 1.05rem !important;} h3 {font-size: 0.95rem !important;}"
+    ".block-container {padding-top: 1.2rem !important; max-width: 100% !important;}"
+    "[data-testid='stSidebar'] {background: #11151B; border-right: 1px solid #222A35;}"
+    "[data-testid='stVerticalBlockBorderWrapper'] {border-color: #222A35 !important;}"
+    "hr {border-color: #222A35 !important; margin: 0.5rem 0 1rem !important;}"
+    "</style>"
 )
 
 
@@ -43,9 +51,15 @@ def show_banner() -> None:
     """상단 안내 띠 + 글꼴 CSS. app.py가 매 실행 한 번 부른다."""
     st.markdown(
         FONTS_CSS
-        + f'<div style="background:{BANNER_BG};color:{BANNER_FG};padding:6px 12px;'
-          f'border-radius:4px;font-size:0.85rem;font-weight:500;">{html.escape(BANNER)}</div>',
+        + f'<div style="background:{BANNER_BG};color:{BANNER_FG};padding:4px 12px;margin-top:-0.6rem;'
+          f'border-bottom:1px solid #222A35;font-size:0.78rem;">{html.escape(BANNER)}</div>',
         unsafe_allow_html=True)
+
+
+def show_brand() -> None:
+    """사이드바 맨 위 이름 (로고 대신 글자)."""
+    st.markdown('<div style="font-weight:700;font-size:1rem;padding:0 0 8px;">DermaPACS'
+                '<span style="color:#8A94A3;font-weight:500;">-Edu</span></div>', unsafe_allow_html=True)
 
 
 def status_chip(status: Status | str) -> str:
@@ -55,8 +69,9 @@ def status_chip(status: Status | str) -> str:
         color, label = STATUS_COLORS[known], STATUS_LABELS[known]
     except ValueError:
         color, label = UNKNOWN_COLOR, str(status)
-    return (f'<span style="display:inline-flex;align-items:center;gap:6px;">'
-            f'<span style="width:8px;height:8px;border-radius:50%;background:{color};display:inline-block;">'
+    return (f'<span style="display:inline-flex;align-items:center;gap:6px;padding:1px 8px;border-radius:999px;'
+            f'border:1px solid {color}55;background:{color}14;color:{color};font-size:0.8rem;white-space:nowrap;">'
+            f'<span style="width:6px;height:6px;border-radius:50%;background:{color};display:inline-block;">'
             f'</span>{html.escape(label)}</span>')
 
 
