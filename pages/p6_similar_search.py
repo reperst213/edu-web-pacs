@@ -57,14 +57,14 @@ def show_card(item: dict, query: dict, selectable: bool, key: str) -> bool:
     st.caption(f"거리 {item['distance']:.3f} · "
                + " · ".join(f"{GROUP_LABELS[g]} {item['parts'][g]:.2f}" for g in search.GROUP_ORDER))
     s = item["summary"]
-    rows = [("L* 평균", query["L_mean"], s["L_mean"]), ("색 다양도", query["color_variety"], s["color_variety"]),
-            ("면적 비율", query["area_ratio"], s["area_ratio"]), ("비대칭도", query["asymmetry"], s["asymmetry"]),
-            ("경계 불규칙도", query["border_irregularity"], s["border_irregularity"])]
+    rows = [("밝기 L*", query["L_mean"], s["L_mean"]), ("색 다양도", query["color_variety"], s["color_variety"]),
+            ("면적", query["area_ratio"], s["area_ratio"]), ("비대칭", query["asymmetry"], s["asymmetry"]),
+            ("경계 불규칙", query["border_irregularity"], s["border_irregularity"])]
     # 좁은 카드에서 표(dataframe)는 '후보' 열이 잘려서, 세 칸짜리 작은 HTML 표로 그린다
     cells = "".join(f'<tr><td style="color:#8E949B;padding:2px 6px 2px 0;">{n}</td>'
                     f'<td style="text-align:right;padding:2px 6px;">{q:.2f}</td>'
                     f'<td style="text-align:right;padding:2px 0 2px 6px;">{c:.2f}</td></tr>' for n, q, c in rows)
-    st.markdown('<table style="width:100%;font-size:0.78rem;border-collapse:collapse;">'
+    st.markdown('<table style="width:100%;font-size:0.75rem;border-collapse:collapse;white-space:nowrap;">'
                 '<tr style="color:#8E949B;"><th style="text-align:left;font-weight:400;">근거</th>'
                 '<th style="text-align:right;font-weight:400;">질의</th>'
                 f'<th style="text-align:right;font-weight:400;">후보</th></tr>{cells}</table>',
