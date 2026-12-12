@@ -7,7 +7,7 @@
 2. core.features.extract()로 75차원 특징을 만든다.
 3. 검색 대상 특징 행렬(DATA_DIR/features/search_index.npz, scripts/build_features.py features로 만듦)과
    묶음별 거리(색 통계·색 분포·모양)를 가중 평균해 가까운 K장을 고른다.
-4. 결과는 searches/{search_id}에 남기고, 검토자가 고른 사례는 리포트 참고 사례로 넣는다.
+4. 결과는 search_runs/{search_id}에 남기고, 검토자가 고른 사례는 리포트 참고 사례로 넣는다.
 
 제외 규칙 (계획서 8장): 질의 사진 자신, 같은 patient_id, 같은 lesion_id, 공식 중복 쌍,
 분할에 실패한 검색 대상. 몇 장을 뺐는지는 SearchResult.excluded_count로 돌려준다.
@@ -37,7 +37,7 @@ from services.errors import NotFound, ProcessingFailed, StorageError, Validation
 from services.types import Actor, Roi, SearchResult
 from storage import files
 
-COLLECTION = "searches"
+COLLECTION = "search_runs"
 INDEX_REL = "features/search_index.npz"
 THUMBS_DIR = "thumbs"
 MANIFEST = Path(__file__).resolve().parents[1] / "data_manifest"
