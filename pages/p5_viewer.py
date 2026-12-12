@@ -52,7 +52,7 @@ def show_comparison(original, result, roi, image_id):
             figure.add_shape(type="rect", x0=roi.x - 0.5, y0=roi.y - 0.5,
                              x1=roi.x + roi.w - 0.5, y1=roi.y + roi.h - 0.5,
                              line=dict(color="#00A6FB", width=2), row=1, col=column)
-    figure.update_layout(height=520, margin=dict(l=0, r=0, t=56, b=0), uirevision=image_id)
+    figure.update_layout(height=380, margin=dict(l=0, r=0, t=40, b=0), uirevision=image_id)  # 520이면 위아래 빈 띠
     st.plotly_chart(figure, width="stretch", config={"displayModeBar": "hover", "displaylogo": False})
 
 
@@ -128,7 +128,7 @@ def main():
         labels = {item["_id"]: item.get("source_name") or item["_id"] for item in registered}
         repeated = {name for name in labels.values() if list(labels.values()).count(name) > 1}
         # 배치 (12/12 미니멀, 팀장 디자인): 왼쪽 넓게 영상, 오른쪽 좁게 조작. 기능·키는 그대로.
-        view, panel = st.columns([3, 1], gap="large")
+        view, panel = st.columns([2, 1], gap="medium")  # 3:1이면 오른쪽 글자가 잘림
         with panel:
             image_id = st.selectbox("등록 영상", list(labels),  # 같은 이름이 둘 이상일 때만 ID를 붙인다
                                     format_func=lambda item: labels[item] if labels[item] not in repeated
@@ -167,7 +167,8 @@ def main():
         else:
             algorithm = None
 
-        mask_roi = st.checkbox("분할 마스크를 ROI로 사용 (A3 / 전체 파이프라인)", key=f"{prefix}.mask_roi")
+        mask_roi = st.checkbox("분할 마스크를 ROI로", key=f"{prefix}.mask_roi",
+                               help="A3 병변 분할 또는 전체 파이프라인을 실행했을 때 그 마스크를 계산 영역으로 씁니다.")
         if not mask_roi and min(h, w) >= MIN_ROI_SIZE:
             with st.expander("관심 영역 (ROI)"):
                 side = max(MIN_ROI_SIZE, min(h, w) // 3)  # 기본: 영상 가운데 (구석 64×64는 통계가 의미 없음)
