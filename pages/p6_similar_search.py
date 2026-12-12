@@ -131,9 +131,14 @@ def main():
     if selectable and st.button("고른 사례를 리포트 참고 사례로 넣기", disabled=not chosen):
         try:
             search.select_references(actor, search_id, chosen)
-            st.success(f"{len(chosen)}건을 리포트 참고 사례에 넣었습니다. P7 리포트에서 확인하세요.")
+            st.success(f"{len(chosen)}건을 리포트 참고 사례에 넣었습니다.")
+            record = search.get_search(actor, search_id)
         except AppError as exc:
             show_error(exc)
+
+    if actor.role != "admin" and record.get("selected_ids"):
+        if st.button("P7 리포트로 이동", key=f"search.to_p7.{search_id}"):
+            st.switch_page("pages/p7_report.py", query_params={"case_id": case_id})
 
 
 main()
