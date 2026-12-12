@@ -9,10 +9,11 @@ maxUploadSize = 10
 [browser]
 gatherUsageStats = false
 
-# 공통 테마 (디자인 캔버스 https://claude.ai/artifact/6zwAxBieky6dd7RjTwj1vp)
+# 공통 테마 — 차분한 그래파이트 (12/12): 무채색 바탕 + 채도 낮은 강조색 하나, 색은 상태 점에만
 [theme]
 base = "dark"
-primaryColor = "#3B7BF0"
-backgroundColor = "#0E1116"
-secondaryBackgroundColor = "#151A21"
-textColor = "#E6EAF0"
+primaryColor = "#56739C"
+backgroundColor = "#111315"
+secondaryBackgroundColor = "#181A1D"
+textColor = "#E4E6E9"
+borderColor = "#25282C"

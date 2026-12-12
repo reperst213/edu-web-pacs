@@ -12,6 +12,7 @@ import streamlit as st
 from services import admin, cases
 from services.types import STATUS_LABELS, Status
 from ui.common import require_actor, show_error
+from ui.case_nav import P2, case_table  # 팀원 1 (12/12, #110)
 
 KST = ZoneInfo("Asia/Seoul")
 PAGE_SIZE = 20
@@ -39,7 +40,7 @@ def assignee_label(uid: str | None) -> str:
 
 
 # ── 검색 조건 ──────────────────────────────────────────────
-with st.form("p2.form"):
+with st.form("p2.form", border=False):
     c1, c2, c3 = st.columns(3)
     case_id = c1.text_input("케이스 ID", placeholder="MC-0001")
     status = c2.selectbox("상태", [ALL, *[s.value for s in Status]],
@@ -81,7 +82,7 @@ except Exception as e:
 if not found:
     st.info("조건에 맞는 케이스가 없습니다.")
 else:
-    st.dataframe(
+    case_table(
         [{"케이스 ID": c["case_id"],
           "상태": STATUS_LABELS.get(Status(c["status"]), c["status"]),
           "검사 구분": cases.EXAM_TYPES.get(c.get("exam_type"), c.get("exam_type") or ""),
@@ -90,7 +91,7 @@ else:
           "영상": c.get("image_count", 0),
           "등록일": c["registered_at"].astimezone(KST).strftime("%Y-%m-%d %H:%M")}
          for c in found],
-        hide_index=True, width="stretch")
+        "p2_results", origin=P2)  # 행을 누르면 바로 연다 (12/12 PACS형, 팀장 적용 #110)
 
 # ── 페이지 이동 ────────────────────────────────────────────
 left, middle, right = st.columns([1, 2, 1])
@@ -101,9 +102,3 @@ middle.caption(f"{len(cursors)}쪽 · 한 쪽에 {PAGE_SIZE}개 · 최근 등록
 if right.button("다음 ▶", disabled=next_cursor is None):
     cursors.append(next_cursor)
     st.rerun()
-
-# ── 케이스 열기 (P4) ───────────────────────────────────────
-if found:
-    chosen = st.selectbox("열어 볼 케이스", [c["case_id"] for c in found])
-    if st.button("케이스 상세 열기"):
-        st.switch_page("pages/p4_case_detail.py", query_params={"case_id": chosen})

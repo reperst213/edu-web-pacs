@@ -107,7 +107,7 @@ def test_local_mode_uses_role_picker(monkeypatch):
     monkeypatch.setenv("DEPLOY", "0")
     at = start()
     assert not at.exception
-    assert titles(at) == ["대시보드"]
+    assert titles(at) == ["작업 목록"]  # 12/12 PACS형: 대시보드 → 작업 목록
     assert [s.label for s in at.sidebar.selectbox] == ["로컬 개발 모드 · 역할"]
     assert "로그아웃" not in buttons(at)
 
@@ -170,7 +170,7 @@ def test_sign_in_opens_role_menu(firebase):
     assert not at.error
     after = next_visit(at)
     assert not after.exception
-    assert titles(after) == ["대시보드"]
+    assert titles(after) == ["작업 목록"]
     assert "로그아웃" in buttons(after)
     assert after.session_state["auth.actor"].uid == "u-rev"
 

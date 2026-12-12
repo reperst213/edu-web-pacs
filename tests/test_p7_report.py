@@ -140,37 +140,31 @@ def test_needs_login(repo):
     assert any("로그인" in w.value for w in at.warning)
 
 
-def test_without_case_id_asks_for_it(repo):
+def test_without_case_points_to_lists(repo):
+    """열린 케이스가 없으면 입력칸 대신 목록으로 안내 (12/12 PACS형, ui.case_nav.current_case)."""
     at = open_page(case_id=None)
     assert not at.exception
-    assert at.text_input[0].label == "케이스 ID"
-    at.text_input[0].input(CASE)
-    button(at, "리포트 열기").click().run()
-    assert at.query_params["case_id"] == CASE
-    assert at.title[0].value == "리포트" and not at.exception
+    assert not any(t.label == "케이스 ID" for t in at.text_input)
+    assert any("열린 케이스가 없습니다" in i.value for i in at.info)
+    assert any(b.label == "작업 목록으로" for b in at.button)
 
 
-def test_case_id_input_stays_and_switches_case(repo):
-    repo.create("cases", "MC-0002", {
-        "case_id": "MC-0002", "exam_type": "dermoscopy", "body_site": "lower extremity",
-        "registered_by": REG.uid, "registered_at": T0, "assignee_uid": REV.uid,
-        "status": "IN_REVIEW", "version": 1, "image_count": 0, "is_mock": True})
-    at = open_page()
-    box = next(t for t in at.text_input if t.label == "케이스 ID")
-    assert box.value == CASE                                   # 연 뒤에도 입력칸이 남고 지금 ID가 들어 있음
-    box.input("MC-0002")
-    button(at, "리포트 열기").click().run()
+def test_remembered_case_is_used_without_query(repo):
+    """주소에 case_id가 없어도 이번 세션에 연 케이스로 리포트가 열린다 (뒤로 가기·메뉴 이동 뒤)."""
+    at = AppTest.from_file(PAGE, default_timeout=20)
+    at.session_state["auth.actor"] = REV
+    at.session_state["auth.case.current"] = CASE
+    at.run()
     assert not at.exception
-    assert at.query_params["case_id"] == "MC-0002"
-    assert any(c.value.startswith("MC-0002 · ") for c in at.caption)
-    assert next(t for t in at.text_input if t.label == "케이스 ID").value == "MC-0002"
+    assert at.query_params["case_id"] == CASE
+    assert any(b.label == "리포트" for b in at.button)  # 케이스 바 탭
 
 
 def test_assigned_reviewer_writes_and_saves(repo):
     at = open_page()
     assert not at.exception
-    assert multiselect(at, "사용한 처리 이력").options == [  # committed만, 표시명은 run_label
-        "run-a · IMG-1", "run-b · A1 0.1 · IMG-1 · 2026-12-03 10:00"]
+    assert multiselect(at, "사용한 처리 이력").options == [  # committed만, 표시명은 ui.common.run_text (12/12)
+        "run-a · IMG-1", "A1 색 보정 · IMG-1 · 2026-12-03 10:00"]
     at.text_area[0].input("경계가 불규칙함")
     multiselect(at, "사용한 처리 이력").select("run-b")
     button(at, "초안 저장").click().run()  # 폼 제출
