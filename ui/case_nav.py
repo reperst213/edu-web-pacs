@@ -17,16 +17,17 @@ from services.types import Actor
 
 P1 = "pages/p1_dashboard.py"
 P2 = "pages/p2_case_search.py"
+P3 = "pages/p3_case_register.py"
 P4 = "pages/p4_case_detail.py"
 P5 = "pages/p5_viewer.py"
 P6 = "pages/p6_similar_search.py"
 P7 = "pages/p7_report.py"
 CASE_TABS = [("개요", P4), ("뷰어 · 처리", P5), ("유사 병변", P6), ("리포트", P7)]
-ORIGIN_LABELS = {P1: "작업 목록으로", P2: "케이스 검색으로"}
+ORIGIN_LABELS = {P1: "작업 목록으로", P2: "케이스 검색으로", P3: "케이스 등록으로"}
 
 CURRENT = "auth.case.current"   # 지금 열린 케이스 ID
 CASE_LIST = "auth.case.list"    # 그 케이스를 연 표의 ID 순서 (이전·다음 케이스)
-ORIGIN = "auth.case.origin"     # 돌아갈 목록 화면 (P1 또는 P2)
+ORIGIN = "auth.case.origin"     # 돌아갈 화면 (P1·P2, 등록 직후면 P3)
 
 
 def open_case(case_id: str, ids: list[str] | None = None, origin: str | None = None,
