@@ -22,6 +22,7 @@ P4 = "pages/p4_case_detail.py"
 P5 = "pages/p5_viewer.py"
 P6 = "pages/p6_similar_search.py"
 P7 = "pages/p7_report.py"
+P8 = "pages/p8_admin.py"
 CASE_TABS = [("개요", P4), ("뷰어 · 처리", P5), ("유사 병변", P6), ("리포트", P7)]
 ORIGIN_LABELS = {P1: "작업 목록으로", P2: "케이스 검색으로", P3: "케이스 등록으로"}
 
@@ -68,7 +69,8 @@ def case_table(rows: list[dict], key: str, origin: str = P1, id_col: str = "케�
     gen_key = f"auth.table_gen.{key}"
     gen = st.session_state.get(gen_key, 0)
     # 행 선택 칸뿐 아니라 아무 칸이나 눌러도 열리게 셀 선택도 켠다 (single-row만이면 칸을 눌러도 반응이 없음)
-    event = st.dataframe(rows, hide_index=True, width="stretch", on_select="rerun",
+    height = 38 + 35 * min(len(rows), 20)  # 20행까지는 표 안 스크롤 없이 다 보이게 (쪽 넘김과 이중 스크롤 방지)
+    event = st.dataframe(rows, hide_index=True, width="stretch", height=height, on_select="rerun",
                          selection_mode=["single-row", "single-cell"], key=f"auth.table.{key}.{gen}")
     picked = _picked_row(event)
     if picked is not None:
@@ -97,11 +99,30 @@ def _neighbors(case_id: str) -> tuple[str | None, str | None, int, int]:
     return (ids[i - 1] if i > 0 else None, ids[i + 1] if i + 1 < len(ids) else None, i + 1, len(ids))
 
 
+def _actions(actor: Actor, case: dict) -> None:
+    """상태 버튼 칸. 할 수 있는 것이 없으면 비워 둔다 (긴 안내 문장 대신).
+    관리자는 접수 케이스에서 배정하러 갈 수 있게 관리 화면 버튼을 둔다 (배정은 P8에서만 한다)."""
+    from services import review
+    from services.types import Status
+    from ui.review_panels import BUTTONS, status_buttons  # 팀원 4 (상태 버튼은 허용된 것만)
+
+    try:
+        current = Status(case["status"])
+        targets = [to for to in review.allowed_targets(actor, case) if (current, to) in BUTTONS]
+    except Exception:
+        current, targets = None, []
+    if targets:
+        status_buttons(actor, case)
+    elif actor.role == "admin" and current == Status.RECEIVED:
+        if st.button("관리에서 배정 →", type="tertiary", key="auth.bar.assign"):
+            st.switch_page(P8)
+
+
 def case_bar(actor: Actor, case: dict, active: str) -> None:
     """케이스 화면(P4~P7) 맨 위: 돌아가기·이전/다음 → ID·상태·정보·상태 버튼 → 탭."""
     from services import auth, cases
     from ui.common import mono, status_chip
-    from ui.review_panels import fmt_time, status_buttons  # 팀원 4 (상태 버튼은 허용된 것만)
+    from ui.review_panels import fmt_time
 
     case_id = case.get("case_id") or case["_id"]
     page = dict(CASE_TABS)[active]
@@ -137,13 +158,14 @@ def case_bar(actor: Actor, case: dict, active: str) -> None:
         f'<span style="color:#8E949B;">{mono("v" + str(case.get("version")))}</span></div>'
         f'<div style="color:#AEB4BB;font-size:0.85rem;margin-top:4px;">{meta}</div>',
         unsafe_allow_html=True)
-    with actions:
-        status_buttons(actor, case)
+    with actions.container(key="auth_bar_actions"):
+        _actions(actor, case)
 
     tabs = [(label, path) for label, path in CASE_TABS
             if not (path == P6 and actor.role == "registrar")]  # 유사 병변 검색은 검토자·관리자
-    for col, (label, path) in zip(st.columns(len(tabs) + 2)[:len(tabs)], tabs):
-        if col.button(label, type="primary" if label == active else "secondary",
-                      key=f"auth.bar.tab.{label}", width="stretch") and label != active:
-            st.switch_page(path, query_params={"case_id": case_id})
+    with st.container(key="auth_bar_tabs"):  # CSS가 밑줄 탭으로 그린다 (ui.common)
+        for col, (label, path) in zip(st.columns(len(tabs) + 3)[:len(tabs)], tabs):
+            if col.button(label, type="primary" if label == active else "secondary",
+                          key=f"auth.bar.tab.{label}") and label != active:
+                st.switch_page(path, query_params={"case_id": case_id})
     st.divider()

@@ -14,11 +14,11 @@
 """
 import streamlit as st
 
-from services import cases, reports, review
+from services import cases, processing, reports, review
 from services.errors import ConcurrentUpdate
 from services.types import Status
 from ui.case_nav import case_bar, current_case
-from ui.common import BANNER, require_actor, show_error
+from ui.common import BANNER, require_actor, run_text, show_error
 
 actor = require_actor()
 case_id = current_case()
@@ -48,7 +48,12 @@ elif report["version"]:
 else:
     st.caption("아직 저장한 초안이 없습니다.")
 
-labels = {r["_id"]: reports.run_label(r) for r in runs}
+try:
+    image_names = {d["_id"]: d.get("source_name") or d["_id"]
+                   for d in processing.list_case_images(actor, case_id)}
+except Exception:
+    image_names = {}
+labels = {r["_id"]: run_text(r, image_names) for r in runs}
 
 if reports.can_write(actor, case, report):
     with st.form(f"p7.form.{case_id}"):
@@ -109,9 +114,8 @@ st.download_button("Markdown 다운로드", reports.to_markdown(case, report, ru
                    file_name=f"{case_id}_report.md", mime="text/markdown")
 st.caption("다운로드는 저장된 내용 기준입니다. 고친 내용은 먼저 저장하세요.")
 
-st.subheader(f"이전 판 · {len(revisions)}개")
-if not revisions:
-    st.caption("재오픈으로 보존된 이전 판이 없습니다.")
+if revisions:  # 0개면 제목도 그리지 않는다 (빈 정보)
+    st.subheader(f"이전 판 · {len(revisions)}개")
 for rev in revisions:
     title = (f"v{rev.get('version', '?')} · 확정 {reports.format_kst(rev.get('finalized_at'))} · "
              f"재오픈 {reports.format_kst(rev.get('archived_at'))} ({rev.get('reason') or '사유 없음'})")

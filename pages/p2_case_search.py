@@ -40,7 +40,7 @@ def assignee_label(uid: str | None) -> str:
 
 
 # ── 검색 조건 ──────────────────────────────────────────────
-with st.form("p2.form"):
+with st.form("p2.form", border=False):
     c1, c2, c3 = st.columns(3)
     case_id = c1.text_input("케이스 ID", placeholder="MC-0001")
     status = c2.selectbox("상태", [ALL, *[s.value for s in Status]],

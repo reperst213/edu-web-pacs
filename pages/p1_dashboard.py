@@ -41,21 +41,23 @@ def table_rows(rows: list[dict]) -> list[dict]:
 
 
 def status_counts(rows: list[dict]) -> None:
-    """상태별 건수 5칸 (라벨 앞 상태 점, 숫자는 본문 색)."""
+    """상태별 건수를 한 줄로 (라벨 앞 상태 점, 0건은 흐리게). 상자 다섯 개 대신 (12/12 미니멀)."""
     by = {s: 0 for s in Status}
     for c in rows:
         try:
             by[Status(c["status"])] += 1
         except ValueError:
             pass
-    for col, s in zip(st.columns(len(Status)), Status):
-        with col.container(border=True):
-            st.markdown(f'<div style="font-size:0.78rem;color:#8E949B;">'
-                        f'<span style="display:inline-block;width:6px;height:6px;border-radius:50%;'
-                        f'background:{STATUS_COLORS[s]};margin-right:6px;vertical-align:middle;"></span>'
-                        f'{STATUS_LABELS[s]}</div>'
-                        f'<div style="font-size:1.4rem;">{mono(by[s])}</div>',
-                        unsafe_allow_html=True)
+    items = "".join(
+        f'<div style="display:flex;align-items:baseline;gap:8px;opacity:{1 if by[s] else 0.45};">'
+        f'<div style="font-size:0.78rem;color:#8E949B;">'
+        f'<span style="display:inline-block;width:6px;height:6px;border-radius:50%;'
+        f'background:{STATUS_COLORS[s]};margin-right:6px;vertical-align:middle;"></span>'
+        f'{STATUS_LABELS[s]}</div>'
+        f'<div style="font-size:1.15rem;">{mono(by[s])}</div></div>'
+        for s in Status)
+    st.markdown(f'<div style="display:flex;flex-wrap:wrap;gap:8px 32px;padding:2px 0 10px;">{items}</div>',
+                unsafe_allow_html=True)
 
 
 actor = require_actor()

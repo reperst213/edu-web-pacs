@@ -11,7 +11,7 @@ from PIL import Image
 from services import images, processing, reports, review
 from services.errors import AppError
 from ui.case_nav import P5, case_bar, current_case
-from ui.common import require_actor, show_error
+from ui.common import require_actor, run_text, show_error
 from ui.notes_panel import notes_panel  # 팀원 1 (#43)
 from ui.review_panels import fmt_time, status_label
 
@@ -101,9 +101,10 @@ with side:
         except AppError as e:
             show_error(e)
             runs = []
+        names = {d["_id"]: d.get("source_name") or d["_id"] for d in image_docs}
         if runs:
             for run in reversed(runs[-6:]):  # 최근 것부터 6개
-                st.caption(reports.run_label(run))
+                st.caption(run_text(run, names))
         else:
             st.caption("완료된 처리 이력이 없습니다. 뷰어에서 처리하면 여기에 남습니다.")
     with st.container(border=True):

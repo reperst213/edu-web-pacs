@@ -163,8 +163,8 @@ def test_remembered_case_is_used_without_query(repo):
 def test_assigned_reviewer_writes_and_saves(repo):
     at = open_page()
     assert not at.exception
-    assert multiselect(at, "사용한 처리 이력").options == [  # committed만, 표시명은 run_label
-        "run-a · IMG-1", "run-b · A1 0.1 · IMG-1 · 2026-12-03 10:00"]
+    assert multiselect(at, "사용한 처리 이력").options == [  # committed만, 표시명은 ui.common.run_text (12/12)
+        "run-a · IMG-1", "A1 색 보정 · IMG-1 · 2026-12-03 10:00"]
     at.text_area[0].input("경계가 불규칙함")
     multiselect(at, "사용한 처리 이력").select("run-b")
     button(at, "초안 저장").click().run()  # 폼 제출

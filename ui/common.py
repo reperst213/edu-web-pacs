@@ -47,6 +47,20 @@ FONTS_CSS = (
     "[data-testid='stVerticalBlockBorderWrapper'] {border-color: #25282C !important;}"
     "hr {border-color: #25282C !important; margin: 0.5rem 0 1rem !important;}"
     "h1, h2, h3 {font-weight: 600 !important;}"
+    # 알림(st.success·info·warning): 색 상자 대신 회색 바탕 + 왼쪽 가는 선 (12/12 미니멀)
+    "[data-testid='stAlert'] > div {background: #181A1D !important; color: #C9CDD2 !important;"
+    " border: 0 !important; border-left: 2px solid #3A3F45 !important; border-radius: 4px !important;}"
+    "[data-testid='stAlert'] svg {display: none;}"
+    "[data-testid='stAlertContentError'], [data-testid='stAlertContentError'] p {color: #D9A08C !important;}"
+    # 케이스 바 탭: 상자 버튼 대신 밑줄 탭 (선택 탭 = primary)
+    ".st-key-auth_bar_tabs button {background: transparent !important; border: 0 !important;"
+    " border-bottom: 2px solid transparent !important; border-radius: 0 !important; color: #8E949B !important;"
+    " box-shadow: none !important; padding: 6px 2px !important; min-height: 0 !important;}"
+    ".st-key-auth_bar_tabs button[data-testid='stBaseButton-primary'] {color: #E4E6E9 !important;"
+    " border-bottom-color: #E4E6E9 !important; font-weight: 600 !important;}"
+    ".st-key-auth_bar_tabs button:hover {color: #E4E6E9 !important;}"
+    # 케이스 바 상태 칸: 사유 입력 폼을 상자 없이
+    ".st-key-auth_bar_actions [data-testid='stForm'] {border: 0 !important; padding: 0 !important;}"
     "</style>"
 )
 
@@ -77,6 +91,25 @@ def status_chip(status: Status | str) -> str:
             f'border:1px solid #2E3237;color:{CHIP_TEXT};font-size:0.8rem;white-space:nowrap;">'
             f'<span style="width:6px;height:6px;border-radius:50%;background:{color};display:inline-block;">'
             f'</span>{html.escape(label)}</span>')
+
+
+ALGO_LABELS = {"A1": "A1 색 보정", "A2": "A2 털 제거", "A3": "A3 병변 분할", "PIPELINE": "A1→A2→A3"}
+
+
+def run_text(run: dict, names: dict[str, str] | None = None) -> str:
+    """처리 이력 한 줄 (화면용): 'A1 색 보정 · 0404568 · 2026-12-12 13:07'. 내부 ID 대신 사람이 읽는 이름.
+
+    알고리즘·시각이 둘 다 없으면 구별할 수 있게 처리 ID 앞 8자리를 앞에 둔다.
+    """
+    from services import reports
+    algo = ALGO_LABELS.get(run.get("algorithm"), run.get("algorithm") or "")
+    image_id = run.get("image_id") or ""
+    image = (names or {}).get(image_id, image_id).removeprefix("ISIC_")
+    when = reports.format_kst(run.get("created_at")) if run.get("created_at") else ""
+    parts = [algo, image, when]
+    if not algo and not when:
+        parts.insert(0, (run.get("_id") or "")[:8])
+    return " · ".join(p for p in parts if p)
 
 
 def mono(text) -> str:
