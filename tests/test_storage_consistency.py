@@ -20,7 +20,7 @@ from PIL import Image
 
 from repositories.memory_repo import MemoryRepository
 from scripts import backup, reconcile, seed_demo
-from services import audit, cases, images, reports, review
+from services import audit, cases, images, processing, reports, review
 from services.types import Actor
 from storage import files
 from ui import case_register
@@ -36,7 +36,7 @@ def png(n: int) -> bytes:
     return buf.getvalue()
 
 
-SERVICES = (cases, images, audit, review, reports)
+SERVICES = (cases, images, audit, processing, review, reports)
 
 
 def configure(repo):
@@ -145,9 +145,10 @@ def test_full_demo_seed_is_consistent(repo, tmp_path):
     rep = report(repo)
     assert reconcile.problem_count(rep) == 0 and warnings(rep) == 0
     assert len(repo.query("images")) == n == 204
-    # 상태 변경도 review.transition()으로 들어갔다 (#80): 접수 5 · 배정 5 · 검토 중 10
+    # 상태 변경도 review.transition()으로 (#80): 접수 5 · 배정 5 · 검토 중 5 · 완료 5
     statuses = [c["status"] for c in repo.query("cases")]
-    assert statuses.count("RECEIVED") == 5 and statuses.count("IN_REVIEW") == 10
+    assert statuses.count("RECEIVED") == 5 and statuses.count("DONE") == 5
+    assert len(repo.query("processing_runs")) == 5  # 완료 5개의 처리 결과 파일까지 reconcile 문제 0
 
 
 def test_backup_and_restore_stay_consistent(repo, tmp_path, monkeypatch):

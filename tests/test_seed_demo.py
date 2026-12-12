@@ -15,13 +15,13 @@ from PIL import Image
 
 from repositories.memory_repo import MemoryRepository
 from scripts import seed_demo
-from services import audit, cases, images, reports, review
+from services import audit, cases, images, processing, reports, review
 from services.types import Actor
 from storage import files
 
 NOW = datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)  # 한국 12/1 12시
 UIDS = {"registrar": "u-reg", "reviewer": "u-rev", "admin": "u-adm"}
-SERVICES = (cases, audit, images, review, reports)
+SERVICES = (cases, audit, images, processing, review, reports)
 
 
 @pytest.fixture
@@ -84,8 +84,7 @@ def test_seed_makes_20_cases(repo, staff, photo_dir):
     created = seed_demo.seed(repo, UIDS, now=NOW, images_dir=photo_dir)
     assert created == [f"MC-{n:04d}" for n in range(1, 21)]
     rows = all_cases(repo)
-    # 완료 예정 5개는 처리 이력이 생길 때까지 검토 중 (#80)
-    assert Counter(c["status"] for c in rows) == {"RECEIVED": 5, "ASSIGNED": 5, "IN_REVIEW": 10}
+    assert Counter(c["status"] for c in rows) == {"RECEIVED": 5, "ASSIGNED": 5, "IN_REVIEW": 5, "DONE": 5}
     assert all(c["registered_by"] == "u-reg" and c["exam_type"] == "dermoscopy" for c in rows)
 
 
@@ -94,7 +93,7 @@ def test_assignee_and_version(seeded):
     assert by_id["MC-0001"]["assignee_uid"] is None and by_id["MC-0001"]["version"] == 1
     assert by_id["MC-0006"]["assignee_uid"] == "u-rev" and by_id["MC-0006"]["version"] == 2
     assert by_id["MC-0011"]["status"] == "IN_REVIEW" and by_id["MC-0011"]["version"] == 3
-    assert by_id["MC-0016"]["status"] == "IN_REVIEW" and by_id["MC-0016"]["version"] == 3
+    assert by_id["MC-0016"]["status"] == "DONE" and by_id["MC-0016"]["version"] == 4
 
 
 def test_events_come_from_transition(seeded):
@@ -106,13 +105,19 @@ def test_events_come_from_transition(seeded):
     assert events[0]["reason"] == seed_demo.REASON_ASSIGN
 
 
-def test_done_cases_get_draft_findings(seeded):
-    """완료 예정(16-20번)은 소견 초안까지 저장, 확정은 아직 안 함."""
+def test_done_cases_are_processed_and_finalized(seeded):
+    """완료 예정(16-20번): 영상 1장 처리(committed) → 소견 → T4, 리포트 확정."""
     for n in range(16, 21):
-        report = seeded.get("reports", f"MC-{n:04d}")
-        assert report["findings"].strip(), n
-        assert report.get("finalized_at") is None, n
-    for n in range(11, 16):  # 검토 중 예정은 리포트 없음
+        case_id = f"MC-{n:04d}"
+        runs = seeded.query("processing_runs", where=[("case_id", "==", case_id)])
+        assert [r["state"] for r in runs] == ["committed"], n
+        report = seeded.get("reports", case_id)
+        assert report["findings"].strip() and report["finalized_at"] is not None, n
+        assert report["used_run_ids"] == [runs[0]["_id"]], n
+        events = sorted(seeded.query(f"cases/{case_id}/events"), key=lambda e: e["transition"])
+        assert [e["transition"] for e in events] == ["T1", "T2", "T4"], n
+    for n in range(11, 16):  # 검토 중 예정은 처리·리포트 없음
+        assert seeded.query("processing_runs", where=[("case_id", "==", f"MC-{n:04d}")]) == [], n
         assert seeded.get("reports", f"MC-{n:04d}") is None, n
 
 
@@ -134,7 +139,7 @@ def test_registered_dates_spread_over_past_days(repo):
 
 def test_search_works_on_seeded_data(seeded):
     found, _ = cases.search_cases(Actor(uid="u-rev", role="reviewer"), {})
-    assert len(found) == 15  # 배정 5 + 검토 중 10
+    assert len(found) == 15  # 배정 5 + 검토 중 5 + 완료 5
 
 
 def test_refuses_second_run(repo):

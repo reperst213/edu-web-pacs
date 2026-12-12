@@ -31,7 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from repositories.base import Repository  # noqa: E402
-from services import cases, images, reports, review  # noqa: E402
+from services import cases, images, processing, reports, review  # noqa: E402
 from services.types import Actor, Status  # noqa: E402
 
 SUBSET_CSV = ROOT / "data_manifest" / "subset.csv"
@@ -102,7 +102,9 @@ def find_uids(repo: Repository) -> dict[str, str]:
 # 시연 데이터 사유 (events·감사 로그에 남음)
 REASON_ASSIGN = "시연 데이터: 배정"
 REASON_START = "시연 데이터: 검토 시작"
-DEMO_FINDINGS = "시연용 소견 초안입니다. 처리 이력을 붙인 뒤 완료합니다."
+REASON_DONE = "시연 데이터: 검토 완료"
+DEMO_FINDINGS = "시연용 소견입니다 (교육용 모의 케이스, 진단 아님)."
+DEMO_ALGORITHM = "A1"  # 색 보정: 분할(A3)과 달리 사진에 따라 실패하지 않음
 
 
 def seed(repo: Repository, uids: dict[str, str], plan: list[dict] | None = None,
@@ -113,9 +115,8 @@ def seed(repo: Repository, uids: dict[str, str], plan: list[dict] | None = None,
     상태 변경은 앱과 같이 review.transition()으로 한다 (#80). 그래서
     - 영상이 있어야 배정된다 (T1 조건). images_dir가 None이면 모든 케이스가 접수 상태로 남는다.
     - 배정할 검토자가 users에 활성 reviewer로 있어야 한다 (create_users.py가 만든다).
-    - 완료 예정 케이스(16-20번)는 검토 시작 뒤 소견 초안까지 저장하고 검토 중으로 둔다.
-      완료(T4)에는 처리 이력이 필요한데 processing.run()이 아직 없어서다 (팀원 3).
-    cases·images·review·reports·audit에 configure(repo)가 되어 있어야 한다 (CLI는 bootstrap.configure_services).
+    - 완료 예정 케이스(16-20번)는 검토 시작 → 영상 1장 처리(A1 기본값) → 소견 저장 → 완료(T4).
+    cases·images·processing·review·reports·audit에 configure(repo)가 되어 있어야 한다 (CLI는 bootstrap.configure_services).
     """
     if repo.query("cases", limit=1):
         raise SystemExit("이미 케이스가 있습니다. 빈 DB에서만 실행하세요 (두 번 넣으면 번호가 이어짐).")
@@ -160,11 +161,13 @@ def _advance(repo: Repository, case_id: str, target: Status, actors: dict[str, A
                                 assignee_uid=reviewer.uid)
     if target == Status.ASSIGNED:
         return
-    review.transition(reviewer, case_id, Status.IN_REVIEW, version, REASON_START)
+    version = review.transition(reviewer, case_id, Status.IN_REVIEW, version, REASON_START)
     if target == Status.DONE:
-        reports.save_draft(reviewer, case_id, DEMO_FINDINGS, [], [])
-        # TODO(#80): processing.run()이 생기면 영상 1장을 처리하고
-        #            review.transition(reviewer, case_id, Status.DONE, 새 version)으로 완료한다.
+        # T4 조건: committed 처리 이력 1건 이상 + 리포트 소견
+        first = sorted(d["_id"] for d in repo.query("images", where=[("case_id", "==", case_id)]))[0]
+        run = processing.run(reviewer, first, DEMO_ALGORITHM, {})
+        reports.save_draft(reviewer, case_id, DEMO_FINDINGS, [run.run_id], [])
+        review.transition(reviewer, case_id, Status.DONE, version, REASON_DONE)
 
 
 def main() -> None:
@@ -196,11 +199,6 @@ def main() -> None:
     created = seed(repo, uids, plan, images_dir=images_dir,
                    progress=lambda cid, n: print(f"  {cid} 영상 {n}장", flush=True))
     print(f"완료: {created[0]} ~ {created[-1]} ({len(created)}개)")
-    done_planned = [c for c, item in zip(created, plan) if item["status"] == Status.DONE]
-    if images_dir is not None and done_planned:
-        print(f"안내: 완료 예정 {len(done_planned)}개({done_planned[0]} - {done_planned[-1]})는 "
-              "검토 중 + 소견 초안까지 넣었습니다. 완료에는 처리 이력이 필요해서 "
-              "processing.run()이 생긴 뒤 마무리합니다 (Issue #80).")
 
 
 if __name__ == "__main__":
