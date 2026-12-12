@@ -45,6 +45,15 @@ def test_click_row_opens_case_and_remembers_list(monkeypatch, switched):
     assert at.session_state["auth.table_gen.t"] == 1  # 돌아왔을 때 남은 선택으로 다시 열리지 않게 표 key를 바꿈
 
 
+def test_click_cell_opens_case(monkeypatch, switched):
+    """행 선택 칸이 아니라 표의 칸(예: 케이스 ID)을 눌러도 그 행의 케이스가 열린다."""
+    monkeypatch.setattr("streamlit.dataframe", lambda *a, **k: SimpleNamespace(
+        selection=SimpleNamespace(rows=[], columns=[], cells=[(2, "케이스 ID")])))
+    at = AppTest.from_string(ROWS_SCRIPT).run()
+    assert not at.exception
+    assert switched == [(case_nav.P4, {"case_id": "MC-0003"})]
+
+
 def test_no_click_shows_hint_only(monkeypatch, switched):
     picking(monkeypatch, None)
     at = AppTest.from_string(ROWS_SCRIPT).run()

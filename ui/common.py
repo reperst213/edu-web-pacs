@@ -39,7 +39,7 @@ FONTS_CSS = (
     # PACS형 화면 (디자인 캔버스 12/12): 제목을 작게, 본문을 촘촘하게, 선·패널 색을 캔버스에 맞춘다
     "h1 {font-size: 1.35rem !important; font-weight: 700 !important; padding-top: 0.25rem !important;}"
     "h2 {font-size: 1.05rem !important;} h3 {font-size: 0.95rem !important;}"
-    ".block-container {padding-top: 1.2rem !important; max-width: 100% !important;}"
+    ".block-container {padding-top: 3.5rem !important; max-width: 100% !important;}"  # 위 머리줄(stHeader)에 가리지 않게
     "[data-testid='stSidebar'] {background: #11151B; border-right: 1px solid #222A35;}"
     "[data-testid='stVerticalBlockBorderWrapper'] {border-color: #222A35 !important;}"
     "hr {border-color: #222A35 !important; margin: 0.5rem 0 1rem !important;}"

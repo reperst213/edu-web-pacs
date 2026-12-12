@@ -66,13 +66,26 @@ def case_table(rows: list[dict], key: str, origin: str = P1, id_col: str = "케�
         return
     gen_key = f"auth.table_gen.{key}"
     gen = st.session_state.get(gen_key, 0)
+    # 행 선택 칸뿐 아니라 아무 칸이나 눌러도 열리게 셀 선택도 켠다 (single-row만이면 칸을 눌러도 반응이 없음)
     event = st.dataframe(rows, hide_index=True, width="stretch", on_select="rerun",
-                         selection_mode="single-row", key=f"auth.table.{key}.{gen}")
-    picked = event.selection.rows if event and event.selection else []
-    if picked:
+                         selection_mode=["single-row", "single-cell"], key=f"auth.table.{key}.{gen}")
+    picked = _picked_row(event)
+    if picked is not None:
         st.session_state[gen_key] = gen + 1
-        open_case(rows[picked[0]][id_col], [r[id_col] for r in rows], origin)
+        open_case(rows[picked][id_col], [r[id_col] for r in rows], origin)
     st.caption("행을 누르면 그 케이스가 열립니다.")
+
+
+def _picked_row(event) -> int | None:
+    """표에서 눌린 행 번호. 행 선택(rows)이 먼저, 없으면 눌린 칸(cells)의 행."""
+    selection = getattr(event, "selection", None) if event else None
+    if not selection:
+        return None
+    rows = list(getattr(selection, "rows", None) or [])
+    if rows:
+        return rows[0]
+    cells = list(getattr(selection, "cells", None) or [])
+    return cells[0][0] if cells else None
 
 
 def _neighbors(case_id: str) -> tuple[str | None, str | None, int, int]:
@@ -101,7 +114,8 @@ def case_bar(actor: Actor, case: dict, active: str) -> None:
         b1, b2, b3 = nav_r.columns([2, 1, 2], vertical_alignment="center")
         if prev_id and b1.button(f"← {prev_id}", type="tertiary", key="auth.bar.prev"):
             open_case(prev_id, page=page)
-        b2.markdown(mono(f"{pos} / {total}"), unsafe_allow_html=True)
+        b2.markdown(f'<div style="white-space:nowrap;text-align:center;">{mono(f"{pos} / {total}")}</div>',
+                    unsafe_allow_html=True)
         if next_id and b3.button(f"{next_id} →", type="tertiary", key="auth.bar.next"):
             open_case(next_id, page=page)
 
