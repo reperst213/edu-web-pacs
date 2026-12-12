@@ -127,7 +127,7 @@ def test_search_excludes_patient_lesion_duplicate_and_failed(env):
     assert result.excluded_count == 4
     distances = [item["distance"] for item in result.items]
     assert distances == sorted(distances)
-    record = repo.get("searches", result.search_id)
+    record = repo.get("search_runs", result.search_id)
     assert record["case_id"] == case_id and record["algo_version"] == "0.2"
     assert [i["image_name"] for i in record["items"]] == names
     assert any(log["action"] == "search.run" and log["result"] == "allow"
@@ -190,7 +190,7 @@ def test_select_references_adds_to_report_and_admin_cannot(env):
     search.select_references(REVIEW, result.search_id, [first])
     search.select_references(REVIEW, result.search_id, [first, second])
     assert reports.get_report(REVIEW, case_id)["reference_image_ids"] == [first, second]
-    assert repo.get("searches", result.search_id)["selected_ids"] == [first, second]
+    assert repo.get("search_runs", result.search_id)["selected_ids"] == [first, second]
     with pytest.raises(ValidationError):
         search.select_references(REVIEW, result.search_id, ["ISIC_A"])
     with pytest.raises(PermissionDenied):
@@ -220,7 +220,7 @@ def test_p6_page_runs_search(env, monkeypatch):
 def test_saved_search_has_only_plain_python_values(env):
     """Firestore는 NumPy 숫자·배열을 저장하지 못한다."""
     repo, _, image_id = env
-    record = repo.get("searches", search.search_similar(REVIEW, image_id, k=2).search_id)
+    record = repo.get("search_runs", search.search_similar(REVIEW, image_id, k=2).search_id)
 
     def walk(value):
         if isinstance(value, dict):
