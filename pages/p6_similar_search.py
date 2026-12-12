@@ -8,13 +8,18 @@ import streamlit as st
 from PIL import Image, ImageDraw
 
 from core.features import GROUP_LABELS
-from services import images, processing, review, search
+from services import cases, images, processing, review, search
 from services.errors import AppError
 from services.types import Roi
 from ui.case_nav import P7, case_bar, current_case  # 팀장 디자인 (#110): 케이스 바·케이스 유지
 from ui.common import require_actor, show_error
 
 WEIGHT_LABELS = [GROUP_LABELS[g] for g in search.GROUP_ORDER]
+# 비교 카드 글자 (화면 표시만, 저장 값은 ISIC 원문 그대로)
+DIAGNOSIS_KO = {"nevus": "모반", "melanoma": "흑색종", "unknown": "미상", "seborrheic keratosis": "지루각화증",
+                "lentigo NOS": "흑자", "lichenoid keratosis": "태선양 각화증", "solar lentigo": "일광 흑자",
+                "cafe-au-lait macule": "밀크커피반점", "atypical melanocytic proliferation": "비정형 멜라닌세포 증식"}
+BENIGN_KO = {"benign": "양성", "malignant": "악성"}
 
 
 def with_roi(rgb: np.ndarray, roi: Roi | None) -> Image.Image:
@@ -45,16 +50,25 @@ def show_card(item: dict, query: dict, selectable: bool, key: str) -> bool:
     else:
         st.caption("(썸네일 없음)")
     st.markdown(f"**{item['rank']}. {item['image_name']}**")
-    label = item.get("diagnosis") or "진단 정보 없음"
-    st.caption(f"참고 진단 · {label} ({item.get('benign_malignant') or '-'}) · {item.get('anatom_site') or '-'}")
+    dx = item.get("diagnosis") or ""
+    label = DIAGNOSIS_KO.get(dx, dx) or "진단 정보 없음"
+    bm = BENIGN_KO.get(item.get("benign_malignant") or "", item.get("benign_malignant") or "-")
+    st.caption(f"참고 진단 · {label}({bm}) · {cases.body_site_label(item.get('anatom_site'))}")
     st.caption(f"거리 {item['distance']:.3f} · "
                + " · ".join(f"{GROUP_LABELS[g]} {item['parts'][g]:.2f}" for g in search.GROUP_ORDER))
     s = item["summary"]
     rows = [("L* 평균", query["L_mean"], s["L_mean"]), ("색 다양도", query["color_variety"], s["color_variety"]),
             ("면적 비율", query["area_ratio"], s["area_ratio"]), ("비대칭도", query["asymmetry"], s["asymmetry"]),
             ("경계 불규칙도", query["border_irregularity"], s["border_irregularity"])]
-    st.dataframe([{"근거": n, "질의": f"{q:.2f}", "후보": f"{c:.2f}"} for n, q, c in rows],
-                 hide_index=True, width="stretch")
+    # 좁은 카드에서 표(dataframe)는 '후보' 열이 잘려서, 세 칸짜리 작은 HTML 표로 그린다
+    cells = "".join(f'<tr><td style="color:#8E949B;padding:2px 6px 2px 0;">{n}</td>'
+                    f'<td style="text-align:right;padding:2px 6px;">{q:.2f}</td>'
+                    f'<td style="text-align:right;padding:2px 0 2px 6px;">{c:.2f}</td></tr>' for n, q, c in rows)
+    st.markdown('<table style="width:100%;font-size:0.78rem;border-collapse:collapse;">'
+                '<tr style="color:#8E949B;"><th style="text-align:left;font-weight:400;">근거</th>'
+                '<th style="text-align:right;font-weight:400;">질의</th>'
+                f'<th style="text-align:right;font-weight:400;">후보</th></tr>{cells}</table>',
+                unsafe_allow_html=True)
     return st.checkbox("참고 사례로 고르기", key=key, disabled=not selectable)
 
 
