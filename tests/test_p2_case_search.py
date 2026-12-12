@@ -136,3 +136,14 @@ def test_pages_next_and_previous(repo):
     button(at, "◀ 이전").click()
     at.run()
     assert shown_ids(at)[0] == "MC-0025"
+
+
+def test_rows_open_case_without_select_box(repo):
+    """12/12 PACS형(#110): 결과 표의 행을 누르면 연다. '열어 볼 케이스' 선택 상자·버튼은 없다.
+    행 클릭 동작 자체는 tests/test_case_nav.py."""
+    add(repo, 1)
+    at = open_page()
+    assert not at.exception
+    assert not any(s.label == "열어 볼 케이스" for s in at.selectbox)
+    assert not any(b.label == "케이스 상세 열기" for b in at.button)
+    assert any("행을 누르면" in c.value for c in at.caption)

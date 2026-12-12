@@ -1,4 +1,5 @@
 """P1 대시보드 화면 테스트 (#60, Streamlit AppTest). 서비스·권한은 진짜, 저장소는 MemoryRepository."""
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -45,8 +46,12 @@ def shown_ids(at, i=0) -> list[str]:
     return at.dataframe[i].value["케이스 ID"].tolist()
 
 
+COUNT = re.compile(r">([^<>]+)</div><div[^>]*><span class=\"dp-mono\"[^>]*>(\d+)</span>")
+
+
 def metrics(at) -> dict[str, str]:
-    return {m.label: m.value for m in at.metric}
+    """상태별 건수 5칸 (12/12 PACS형: st.metric 대신 색 숫자 칸)."""
+    return dict(m for block in at.markdown for m in COUNT.findall(block.value))
 
 
 def test_needs_login(repo):
@@ -108,13 +113,12 @@ def test_reviewer_gets_worklist_tabs(repo):  # 검토자 분기는 #63 worklist_
         review.configure(None)
 
 
-def test_open_case_goes_to_p4_with_query_param(repo, monkeypatch):
+def test_rows_open_case_without_select_box(repo):
+    """'열어 볼 케이스' 선택 상자 대신 행을 누르는 표 (행 클릭 동작은 tests/test_case_nav.py)."""
     add(repo, 1)
     add(repo, 2)
     at = open_page()
-    at.selectbox[0].select("MC-0001")
-    calls = []
-    monkeypatch.setattr("streamlit.switch_page", lambda page, query_params=None: calls.append((page, query_params)))
-    next(b for b in at.button if b.label == "케이스 상세 열기").click().run()
     assert not at.exception
-    assert calls == [("pages/p4_case_detail.py", {"case_id": "MC-0001"})]
+    assert not any(s.label == "열어 볼 케이스" for s in at.selectbox)
+    assert not any(b.label == "케이스 상세 열기" for b in at.button)
+    assert any("행을 누르면" in c.value for c in at.caption)
