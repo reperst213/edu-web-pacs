@@ -36,7 +36,7 @@ case_bar(actor, case, "개요")
 main, side = st.columns([3, 2], gap="large")
 with main:
     with st.container(border=True):
-        head, link = st.columns([3, 1], vertical_alignment="center")
+        head, link = st.columns([3, 2], vertical_alignment="center")
         head.markdown(f"**영상** · {case.get('image_count', 0)}장")
         try:
             image_docs = sorted(processing.list_case_images(actor, case_id),

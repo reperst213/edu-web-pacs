@@ -106,12 +106,12 @@ def case_bar(actor: Actor, case: dict, active: str) -> None:
     page = dict(CASE_TABS)[active]
     origin = st.session_state.get(ORIGIN, P1)
 
-    nav_l, nav_r = st.columns([3, 2], vertical_alignment="center")
+    nav_l, nav_r = st.columns([5, 4], vertical_alignment="center")
     if nav_l.button(f"← {ORIGIN_LABELS.get(origin, '작업 목록으로')}", type="tertiary", key="auth.bar.back"):
         st.switch_page(origin)
     prev_id, next_id, pos, total = _neighbors(case_id)
     if total:
-        b1, b2, b3 = nav_r.columns([2, 1, 2], vertical_alignment="center")
+        b1, b2, b3 = nav_r.columns([3, 2, 3], vertical_alignment="center")
         if prev_id and b1.button(f"← {prev_id}", type="tertiary", key="auth.bar.prev"):
             open_case(prev_id, page=page)
         b2.markdown(f'<div style="white-space:nowrap;text-align:center;">{mono(f"{pos} / {total}")}</div>',

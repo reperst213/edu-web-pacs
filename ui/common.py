@@ -39,7 +39,7 @@ FONTS_CSS = (
     # PACS형 화면 (디자인 캔버스 12/12): 제목을 작게, 본문을 촘촘하게, 선·패널 색을 캔버스에 맞춘다
     "h1 {font-size: 1.35rem !important; font-weight: 700 !important; padding-top: 0.25rem !important;}"
     "h2 {font-size: 1.05rem !important;} h3 {font-size: 0.95rem !important;}"
-    ".block-container {padding-top: 3.5rem !important; max-width: 100% !important;}"  # 위 머리줄(stHeader)에 가리지 않게
+    ".block-container {padding-top: 4.25rem !important; max-width: 100% !important;}"  # 위 머리줄(stHeader)에 가리지 않게
     "[data-testid='stSidebar'] {background: #11151B; border-right: 1px solid #222A35;}"
     "[data-testid='stVerticalBlockBorderWrapper'] {border-color: #222A35 !important;}"
     "hr {border-color: #222A35 !important; margin: 0.5rem 0 1rem !important;}"
@@ -51,7 +51,7 @@ def show_banner() -> None:
     """상단 안내 띠 + 글꼴 CSS. app.py가 매 실행 한 번 부른다."""
     st.markdown(
         FONTS_CSS
-        + f'<div style="background:{BANNER_BG};color:{BANNER_FG};padding:4px 12px;margin-top:-0.6rem;'
+        + f'<div style="background:{BANNER_BG};color:{BANNER_FG};padding:4px 12px;'
           f'border-bottom:1px solid #222A35;font-size:0.78rem;">{html.escape(BANNER)}</div>',
         unsafe_allow_html=True)
 
@@ -77,7 +77,7 @@ def status_chip(status: Status | str) -> str:
 
 def mono(text) -> str:
     """고정폭 글꼴로 감싼 HTML (ID·version·수치용)."""
-    return f'<span class="dp-mono" style="font-family:{MONO_FONT};">{html.escape(str(text))}</span>'
+    return f'<span class="dp-mono" style="font-family:{MONO_FONT};white-space:nowrap;">{html.escape(str(text))}</span>'
 
 
 
