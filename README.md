@@ -63,6 +63,12 @@ FIRESTORE_TEST=1 uv run pytest -q tests/test_repository_contract.py   # 실제 F
 - `APP_MODE=firebase`: P0에서 로그인해야 메뉴가 열립니다. `.env`에 `GOOGLE_APPLICATION_CREDENTIALS`(키 전체 경로)와 `FIREBASE_WEB_API_KEY`가 있어야 합니다. 키 경로가 비었거나 틀리면 화면에 원인 문장이 나옵니다.
 - `FIRESTORE_TEST=1` 시험은 `test_` 접두어 컬렉션에 쓰고 끝나면 지웁니다. 운영 데이터는 건드리지 않지만, 같은 프로젝트에 쓰므로 필요할 때만 돌립니다.
 
+### 로컬 firebase 모드와 영상 파일
+
+- 로컬 `APP_MODE=firebase`는 서버와 같은 Firestore를 쓰지만, 영상·결과 파일은 서버 `DATA_DIR`(`/srv/dermapacs/data`)에만 있습니다.
+  그래서 로컬에서는 케이스·목록·메모는 보이고, 영상을 열면 "원본 파일이 없습니다"가 나오는 것이 정상입니다.
+- 영상 표시·처리·뷰어·유사 병변 확인은 배포 주소(http://s.jedutools.io:50076)에서 합니다. 로컬 `DATA_DIR`은 `APP_MODE=local` 개발이나 시드를 직접 넣을 때만 씁니다.
+
 ## 설정 (`.env`)
 
 | 항목 | 예 | 설명 |
@@ -159,6 +165,13 @@ uv run python scripts/create_users.py             # 비밀번호를 입력받아
 시연용 모의 케이스 20개(사진 204장)를 Firestore와 `DATA_DIR`에 넣습니다. **cases가 비어 있을 때만** 들어가고, 하나라도 있으면 멈춥니다 (번호가 MC-0021부터 이어지는 것을 막음). 테스트 계정(위 `create_users.py`)이 먼저 있어야 합니다.
 
 1. 사진 올리기 (내 PC → 서버). `data_manifest/subset.csv`에서 `demo_case_no`가 1~20인 204장을 `image_name` 그대로(`ISIC_….dcm`) 한 폴더에 모아 둡니다. 서버 접속 정보는 팀장이 1:1로 알려 줍니다.
+   - 원본 받기: ISIC 2020 공식 페이지(https://doi.org/10.34970/2020-DS01) Training Data의 "DICOM Corrected (23.0GB)" zip
+   - `uv run python scripts/select_subset.py extract --zip <zip> --out <폴더>` → `subset.csv`의 1,260장만 꺼냅니다(시연 204장 포함)
+   - 압축을 이미 푼 `train/` 폴더가 있으면 꺼내지 않고 시연 204장만 골라 올립니다:
+     ```bash
+     python3 -c "import csv; [print(r['image_name'] + '.dcm') for r in csv.DictReader(open('data_manifest/subset.csv', encoding='utf-8')) if r['demo_case_no']]" > demo_files.txt
+     rsync -av --files-from=demo_files.txt <train 폴더>/ <서버>:~/demo_photos/
+     ```
    ```bash
    rsync -av --progress <사진 폴더>/ <서버>:~/demo_photos/
    ```
@@ -171,7 +184,7 @@ uv run python scripts/create_users.py             # 비밀번호를 입력받아
    ```bash
    uv run python scripts/seed_demo.py --images-dir ~/demo_photos
    ```
-   상태는 앱과 같은 `review.transition()`으로 바꿉니다. 지금은 접수 5 · 배정 5 · 검토 중 10이고, 완료 예정 5개(16~20번)는 처리 기능이 생긴 뒤 #80에서 완료로 바꿉니다.
+   상태는 앱과 같은 `review.transition()`으로 바꿉니다. 접수 5 · 배정 5 · 검토 중 5 · 완료 5 (#113)입니다.
 4. 정합성 확인 (문제 0건이면 종료 코드 0)
    ```bash
    uv run python scripts/reconcile.py                      # --json 파일경로 로 보고서 저장
