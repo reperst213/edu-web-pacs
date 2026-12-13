@@ -195,6 +195,29 @@ uv run python scripts/create_users.py             # 비밀번호를 입력받아
    ```
    백업 파일은 서버와 팀장 PC 두 곳에 두고, 지난 파일은 최신 2개만 남깁니다. 다시 넣은 직후와 최종 배포 직전에 백업합니다.
 
+## 유사 병변 검색 데이터 (팀원 4 · PC에서 만들어 서버로)
+
+P6 유사 병변 검색은 미리 만든 검색 대상 썸네일과 특징 파일을 읽습니다. 서버 RAM이 2GB라 서버에서는 만들지 않고, 원본이 있는 PC에서 만들어 결과만 올립니다.
+
+| 파일 | 위치 | 내용 |
+|---|---|---|
+| 썸네일 | `DATA_DIR/thumbs/{image_name}.jpg` | 검색 대상 1,073장, 긴 변 512px JPEG |
+| 특징 파일 | `DATA_DIR/features/search_index.npz` | 75차원 특징 + 메타데이터 + `ALGO_VERSION`·`FEATURE_VERSION` |
+
+- 검색 대상은 `data_manifest/subset.csv`의 1,073장입니다. 분할에 실패한 사진은 특징 파일에 `failed`로 남고 검색에서 빠집니다. 지금 파일(알고리즘 0.2 · 특징 0.1)은 902장이 검색되고 171장이 분할 실패로 빠집니다.
+- 순서:
+  1. PC에서 원본 `.dcm` 폴더(「시연 데이터 넣기」 1번)로 만듭니다.
+     ```bash
+     uv run python scripts/build_features.py thumbs   --src <원본 폴더> --out <PC 폴더>/thumbs
+     uv run python scripts/build_features.py features --src <원본 폴더> --out <PC 폴더>/features/search_index.npz
+     ```
+  2. 만든 `thumbs/`, `features/`를 서버 `DATA_DIR`(`/srv/dermapacs/data`) 아래 같은 이름으로 올립니다.
+     ```bash
+     rsync -av <PC 폴더>/thumbs/ <서버>:/srv/dermapacs/data/thumbs/
+     rsync -av <PC 폴더>/features/ <서버>:/srv/dermapacs/data/features/
+     ```
+- `core/algorithms`의 `ALGO_VERSION`이나 `core/features.py`의 `FEATURE_VERSION`이 바뀌면 `features`를 다시 만들어 올립니다. 버전이 다르면 P6가 "검색 대상 특징 행렬이 다른 버전으로 만들어졌습니다"를 보여 주고 검색하지 않습니다. 파일이 없으면 "검색 대상 특징 행렬이 아직 없습니다"가 나옵니다.
+
 ## JCloud 배포 (팀원 1)
 
 | 항목 | 값 |
@@ -276,6 +299,14 @@ uv sync && uv run pytest -q               # 테스트가 통과할 때만 재시
 sudo systemctl restart dermapacs
 ```
 
+### 배포 기록
+
+| 태그 | 커밋 | 내용 |
+|---|---|---|
+| `v0.1` | 2cf3e26 | M1 (12/5) |
+| `v0.2` | 1e85701 | M2 (12/10, #103까지) |
+| `v0.3` | 9848a97 | 12/12, #113 시연 데이터 완료 5건까지 |
+
 ### 상태·로그
 
 ```bash
@@ -301,6 +332,8 @@ uv run python scripts/backup.py --restore ~/dermapacs-backups/backup-YYYYMMDD-HH
 
 - **새로고침하면 로그인이 풀립니다.** 로그인 상태를 브라우저 탭의 Streamlit 세션(`st.session_state["auth.session"]`)에만 두고 쿠키에 저장하지 않기 때문입니다. 새로고침하면 P0에서 다시 로그인합니다.
 - **HTTP로만 서비스합니다 (HTTPS 아님).** 로그인 비밀번호를 포함한 내용이 암호화되지 않고 오갑니다. 테스트 계정만 쓰고, 다른 곳에서 쓰는 비밀번호는 쓰지 않습니다.
+
+- **ROI 수치는 처리용 사본(긴 변 1,024px) 좌표 기준입니다.** 뷰어·유사 병변 검색은 원본이 아니라 처리용 사본(`core/image_io.py`의 `PREVIEW_LONG_SIDE = 1024`)에서 ROI를 고르고 계산하므로, 원본 크기가 1,024px보다 큰 사진의 x·y·너비·높이는 원본 픽셀 값과 다릅니다.
 
 ## 데이터 출처와 이용 조건
 
