@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 from services import auth, bootstrap
 from services.errors import AppError
 from services.types import ROLE_LABELS, ROLES, Actor
-from ui.common import logout_button, show_actor, show_banner
+from ui.common import logout_button, show_actor, show_banner, show_brand
 
 load_dotenv()
 APP_MODE = os.getenv("APP_MODE", "local")
@@ -63,31 +63,36 @@ st.session_state["auth.actor"] = actor  # 페이지는 ui.common.require_actor()
 show_banner()
 
 login = st.Page("pages/p0_login.py", title="로그인")
-dashboard = st.Page("pages/p1_dashboard.py", title="대시보드", default=True)
-case_search = st.Page("pages/p2_case_search.py", title="케이스 검색")
-case_register = st.Page("pages/p3_case_register.py", title="케이스 등록")
-case_detail = st.Page("pages/p4_case_detail.py", title="케이스 상세")
+dashboard = st.Page("pages/p1_dashboard.py", title="작업 목록", icon=":material/list:", default=True)
+case_search = st.Page("pages/p2_case_search.py", title="케이스 검색", icon=":material/search:")
+case_register = st.Page("pages/p3_case_register.py", title="케이스 등록", icon=":material/add:")
+case_detail = st.Page("pages/p4_case_detail.py", title="케이스 개요")
 viewer = st.Page("pages/p5_viewer.py", title="뷰어 · 처리")
 similar = st.Page("pages/p6_similar_search.py", title="유사 병변 검색")
 report = st.Page("pages/p7_report.py", title="리포트")
-admin = st.Page("pages/p8_admin.py", title="관리")
+admin = st.Page("pages/p8_admin.py", title="관리", icon=":material/bar_chart:")
 
 if actor is None:
     nav = st.navigation([login])
 else:
-    show_actor(actor)
-    if APP_MODE == "firebase":
-        logout_button()
-    work = [dashboard, case_search]
+    # 사이드바에는 목록 화면만 둔다. 케이스 화면(P4~P7)은 케이스 바의 탭으로만 오간다 (ui/case_nav.py).
+    menu = [dashboard, case_search]
     if actor.role in ("registrar", "admin"):
-        work.append(case_register)
-    work += [case_detail, viewer]
-    if actor.role in ("reviewer", "admin"):
-        work.append(similar)
-    work.append(report)
-    menu = {"업무": work}
+        menu.append(case_register)
     if actor.role == "admin":
-        menu["관리"] = [admin]
-    nav = st.navigation(menu)
+        menu.append(admin)
+    case_pages = [case_detail, viewer, report]
+    if actor.role in ("reviewer", "admin"):
+        case_pages.append(similar)
+    nav = st.navigation(menu + case_pages, position="hidden")
+    with st.sidebar:
+        show_brand()
+        st.caption("업무")
+        for page in menu:
+            st.page_link(page)
+        st.divider()
+        show_actor(actor)
+        if APP_MODE == "firebase":
+            logout_button()
 
 nav.run()

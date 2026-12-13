@@ -34,8 +34,8 @@ def test_navigation_buttons(repo):
     add(repo, "MC-0001", Status.ASSIGNED)
     at = page("pages/p4_case_detail.py", REV, case_id="MC-0001")
     buttons = {b.label: b for b in at.button}
-    assert {"뷰어에서 열기", "리포트", "유사 병변 검색"} <= set(buttons)
-    assert buttons["뷰어에서 열기"].disabled and buttons["유사 병변 검색"].disabled  # 영상 없음
+    assert {"개요", "뷰어 · 처리", "유사 병변", "리포트"} <= set(buttons)  # 케이스 바 탭 (12/12 PACS형)
+    assert buttons["뷰어에서 열기 →"].disabled                             # 영상 없음
     assert not buttons["리포트"].disabled
     assert any("등록된 영상이 없습니다" in c.value for c in at.caption)
 

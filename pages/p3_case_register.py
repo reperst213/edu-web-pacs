@@ -9,6 +9,7 @@ import streamlit as st
 
 from services import cases
 from services.types import STATUS_LABELS, Status
+from ui.case_nav import P3, open_case
 from ui.case_register import count_results, register_case, upload_files
 from ui.common import require_actor, show_error
 
@@ -82,5 +83,5 @@ if result:
     head = f"케이스 {result['case_id']}를 만들었습니다. " if result["new"] else f"케이스 {result['case_id']}: "
     (st.success if failed == 0 else st.warning)(f"{head}영상 {ok}개 성공, {failed}개 실패")
     st.dataframe(result["rows"], hide_index=True, width="stretch")
-    if st.button("케이스 상세 열기"):
-        st.switch_page("pages/p4_case_detail.py", query_params={"case_id": result["case_id"]})
+    if st.button(f"{result['case_id']} 열기 →", type="primary"):
+        open_case(result["case_id"], [result["case_id"]], P3)
