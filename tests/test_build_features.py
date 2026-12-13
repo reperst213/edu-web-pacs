@@ -66,3 +66,35 @@ def test_failed_save_leaves_no_tmp(tmp_path, monkeypatch):
     monkeypatch.setattr("scripts.build_features.make_thumbnail", lambda rgb: Broken())
     r = build_thumbs(src, ["ISIC_A"], out)
     assert len(r["failed"]) == 1 and list(out.iterdir()) == []
+
+
+def test_build_features_writes_versioned_index(tmp_path):
+    import cv2
+
+    from core import algorithms, features
+    from scripts.build_features import build_features, read_meta
+    from services.search import load_index
+
+    src = tmp_path / "src"
+    src.mkdir()
+    lesion = np.full((600, 800, 3), (225, 180, 160), dtype=np.uint8)
+    cv2.circle(lesion, (400, 300), 150, (90, 50, 40), -1)
+    (src / "ISIC_A.dcm").write_bytes(make_dicom(lesion, "RGB"))
+    (src / "ISIC_B.dcm").write_bytes(make_dicom(np.full((600, 800, 3), 200, np.uint8), "RGB"))
+    csv_path = tmp_path / "subset.csv"
+    csv_path.write_text("image_name,patient_id,lesion_id,diagnosis,benign_malignant,"
+                        "anatom_site_general_challenge,in_search\n"
+                        "ISIC_A,IP_1,IL_1,nevus,benign,torso,1\nISIC_B,IP_2,,melanoma,malignant,head/neck,1\n"
+                        "ISIC_C,IP_3,IL_3,nevus,benign,torso,1\n", encoding="utf-8")
+    ids = search_ids(csv_path)
+    out = tmp_path / "features" / "search_index.npz"
+    r = build_features(src, ids, read_meta(csv_path, ids), out)
+    assert r["ok"] == ["ISIC_A"] and r["seg_failed"] == ["ISIC_B"] and r["missing"] == ["ISIC_C"]
+
+    index = load_index(out)
+    assert index["ids"] == ["ISIC_A", "ISIC_B", "ISIC_C"]
+    assert index["failed"].tolist() == [False, True, True]
+    assert index["X"].shape == (3, features.FEATURE_DIM)
+    assert index["algo_version"] == algorithms.ALGO_VERSION
+    assert index["meta"]["anatom_site"] == ["torso", "head/neck", "torso"]
+    assert not list(out.parent.glob("*.tmp"))
