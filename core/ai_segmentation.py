@@ -13,6 +13,8 @@ import time
 import cv2
 import numpy as np
 
+from core import features
+
 MODEL_ID = "islemhu/unet-resnet50-isic2017"
 MODEL_ARCH = "U-Net (ResNet50 encoder)"
 MODEL_DATASET = "ISIC 2017 Part 1"
@@ -133,4 +135,64 @@ def compare_masks(mask_a: np.ndarray, mask_b: np.ndarray) -> dict:
     return {
         "dice": round(2.0 * inter / total, 4) if total else 0.0,
         "iou": round(inter / union, 4) if union else 0.0,
+    }
+
+
+def render_heatmap(rgb: np.ndarray, probs: np.ndarray, alpha: float = 0.62) -> np.ndarray:
+    """픽셀별 병변 확률 맵(0~1)을 TURBO 컬러맵으로 합성한 RGB 복사본을 반환한다."""
+    prob_u8 = np.clip(probs * 255.0, 0, 255).astype(np.uint8)
+    heat_bgr = cv2.applyColorMap(prob_u8, cv2.COLORMAP_TURBO)
+    heat_rgb = cv2.cvtColor(heat_bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
+    # 배경(저확률)은 원본을 살리고 병변 확신 구간일수록 히트맵을 진하게 합성한다.
+    weight = np.clip((probs - 0.05) / 0.65, 0.0, 1.0)[..., None] * float(alpha)
+    blended = rgb.astype(np.float32) * (1.0 - weight) + heat_rgb * weight
+    return np.clip(blended, 0, 255).astype(np.uint8)
+
+
+def render_diff_map(rgb: np.ndarray, ai_mask: np.ndarray, a3_mask: np.ndarray,
+                    alpha: float = 0.48) -> tuple[np.ndarray, dict]:
+    """AI 분할과 전통 A3(Otsu) 마스크의 일치/차이 영역을 색상으로 구분해 반환한다.
+
+    - 초록: AI·A3 일치 영역
+    - 파랑: AI만 추가 포착한 영역
+    - 빨강: 전통 A3만 포착한 영역
+    """
+    both = np.logical_and(ai_mask, a3_mask)
+    ai_only = np.logical_and(ai_mask, ~a3_mask)
+    a3_only = np.logical_and(~ai_mask, a3_mask)
+
+    blended = rgb.astype(np.float32)
+    for region, color in (
+        (both, np.array((46, 204, 113), dtype=np.float32)),
+        (ai_only, np.array((56, 189, 248), dtype=np.float32)),
+        (a3_only, np.array((244, 63, 94), dtype=np.float32)),
+    ):
+        if region.any():
+            blended[region] = blended[region] * (1.0 - alpha) + color * alpha
+    out = np.clip(blended, 0, 255).astype(np.uint8)
+    if ai_mask.any():
+        contours, _ = cv2.findContours(ai_mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(out, contours, -1, (220, 255, 240), 1)
+    return out, {
+        "both_ratio": round(float(both.mean()), 4),
+        "ai_only_ratio": round(float(ai_only.mean()), 4),
+        "a3_only_ratio": round(float(a3_only.mean()), 4),
+    }
+
+
+def extract_abcd(rgb: np.ndarray, mask: np.ndarray) -> dict | None:
+    """AI 분할 마스크로부터 교육용 ABCD 형태·색 지표(core.features 재사용)를 계산한다."""
+    if mask is None or int(mask.sum()) < features.MIN_MASK_PIXELS:
+        return None
+    try:
+        vec = features.extract(rgb, mask)
+    except ValueError:
+        return None
+    idx = {name: i for i, name in enumerate(features.NAMES)}
+    asym = 0.5 * (float(vec[idx["asymmetry_major"]]) + float(vec[idx["asymmetry_minor"]]))
+    return {
+        "asymmetry": round(asym, 3),
+        "border_irregularity": round(float(vec[idx["border_irregularity"]]), 3),
+        "color_variety": round(float(vec[idx["color_variety"]]), 3),
+        "area_ratio": round(float(vec[idx["area_ratio"]]), 4),
     }

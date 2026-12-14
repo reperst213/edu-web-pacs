@@ -14,7 +14,7 @@ from services import images, permissions, processing, review
 from services.errors import AppError
 from services.types import Roi
 from ui.common import require_actor, show_error
-from ui.case_nav import case_bar, current_case  # 팀원 1 (12/12, #110)
+from ui.case_nav import P9, case_bar, current_case, open_case  # 팀원 1 (12/12, #110)
 
 OPTIONS = {"A1": "A1 색 보정", "A2": "A2 털 제거", "A3": "A3 병변 분할", "PIPELINE": "A1 → A2 → A3"}
 SECTIONS = {"A1": "color_constancy", "A2": "hair_removal", "A3": "segmentation"}
@@ -199,6 +199,16 @@ def main():
             result = processing.get_result(actor, image_id, st.session_state[result_key])
         except AppError as exc:
             show_error(exc)
+    result_algo = (completed.get(result.run_id) or {}).get("algorithm") or algorithm if result is not None else None
+    if result is not None and result_algo in ("A1", "A2"):
+        with panel:
+            if st.button("이 전처리 결과로 AI 분할 →", key=f"{prefix}.to_ai", width="stretch"):
+                st.session_state["ai.handoff"] = {
+                    "case_id": case_id,
+                    "image_id": image_id,
+                    "source_run_id": result.run_id,
+                }
+                open_case(case_id, page=P9)
     with view:
         show_comparison(original, result.result if result else None, roi, image_id)
         if roi is not None or mask_roi:

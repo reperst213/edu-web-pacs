@@ -116,6 +116,30 @@ def test_compare_masks_exact_dice_and_iou():
     assert res["iou"] == pytest.approx(8 / 24, abs=1e-4)
 
 
+def test_render_heatmap_diff_map_and_extract_abcd():
+    rgb = np.full((80, 80, 3), [210, 170, 155], dtype=np.uint8)
+    probs = np.zeros((80, 80), dtype=np.float32)
+    probs[25:55, 25:55] = 0.9
+    rgb[25:55, 25:55] = [90, 45, 35]
+    ai_mask = probs >= 0.5
+    a3_mask = np.zeros((80, 80), dtype=bool)
+    a3_mask[30:60, 30:60] = True
+
+    heat = ai_core.render_heatmap(rgb, probs)
+    assert heat.shape == rgb.shape and heat.dtype == np.uint8
+    assert not np.array_equal(heat, rgb)
+
+    diff, stats = ai_core.render_diff_map(rgb, ai_mask, a3_mask)
+    assert diff.shape == rgb.shape and diff.dtype == np.uint8
+    assert stats["both_ratio"] > 0 and stats["ai_only_ratio"] > 0 and stats["a3_only_ratio"] > 0
+
+    abcd = ai_core.extract_abcd(rgb, ai_mask)
+    assert abcd is not None
+    assert set(abcd) == {"asymmetry", "border_irregularity", "color_variety", "area_ratio"}
+    assert 0.0 <= abcd["asymmetry"] <= 1.0
+    assert ai_core.extract_abcd(rgb, np.zeros((80, 80), dtype=bool)) is None
+
+
 # ── 서비스 계층 (권한 · 저장 · 고아 파일 · 이력) ───────────────────
 
 def test_service_run_saves_record_overlay_and_audit(env):
@@ -125,18 +149,36 @@ def test_service_run_saves_record_overlay_and_audit(env):
     assert res["inference_ms"] == 42.5
     assert res["failed"] is False
     assert res["overlay"].shape[:2] == (160, 160)
+    assert res["heatmap"].shape[:2] == (160, 160)
+    assert res["diff_map"] is not None and res["diff_map"].shape[:2] == (160, 160)
+    assert isinstance(res["abcd"], dict) and "asymmetry" in res["abcd"]
+    assert res["source_label"] == "원본 영상"
     assert (env["tmp_path"] / res["result_path"]).is_file()
+    assert (env["tmp_path"] / res["heatmap_path"]).is_file()
 
     # 저장된 결과 재조회 + 목록 확인
     runs = ai_svc.list_runs(REVIEWER, env["image_id"])
     assert len(runs) == 1 and runs[0]["_id"] == res["run_id"]
     loaded = ai_svc.get_result(ADMIN, env["image_id"], res["run_id"])
     assert loaded["overlay"].shape == res["overlay"].shape
+    assert loaded["heatmap"].shape == res["heatmap"].shape
+    assert loaded["diff_map"].shape == res["diff_map"].shape
 
     # 감사 로그 allow 확인
     logs = env["repo"].query("audit_logs")
     assert any(log["action"] == "process.run" and log["result"] == "allow" and res["run_id"] in log["target"]
                for log in logs)
+
+
+def test_service_accepts_p5_preprocess_handoff_and_rejects_a3(env):
+    a2_run = processing.run(REVIEWER, env["image_id"], "A2", {})
+    ai_res = ai_svc.run(REVIEWER, env["image_id"], threshold=0.5, source_run_id=a2_run.run_id)
+    assert ai_res["source_run_id"] == a2_run.run_id
+    assert "A2 전처리" in ai_res["source_label"]
+
+    a3_run = processing.run(REVIEWER, env["image_id"], "A3", {})
+    with pytest.raises(ValidationError):
+        ai_svc.run(REVIEWER, env["image_id"], threshold=0.5, source_run_id=a3_run.run_id)
 
 
 def test_service_permissions_and_errors(env):
@@ -166,7 +208,7 @@ def test_service_moves_overlay_to_orphans_when_db_create_fails(env, monkeypatch)
     with pytest.raises(StorageError):
         ai_svc.run(REVIEWER, env["image_id"])
     orphans = list((env["tmp_path"] / "orphans").glob("AI-*.png"))
-    assert len(orphans) == 1
+    assert len(orphans) >= 2
 
 
 # ── P9 화면 AppTest ───────────────────────────────────────────────
