@@ -17,7 +17,7 @@ APP_MODES = ("local", "firebase")
 SERVICE_MODULES = (
     "services.audit", "services.auth", "services.notes", "services.cases",
     "services.images", "services.reports", "services.processing", "services.review",
-    "services.search", "services.admin",
+    "services.search", "services.admin", "services.ai_segmentation",
 )
 
 
