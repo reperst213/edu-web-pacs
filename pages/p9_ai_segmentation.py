@@ -46,8 +46,12 @@ def main():
 
     with panel:
         st.caption("사전학습 AI 모델")
+        model_html = (
+            '<span class="dp-mono" style="font-family:\'IBM Plex Mono\',ui-monospace,monospace;'
+            f'font-size:0.84rem;overflow-wrap:anywhere;">{info["model_id"]}</span>'
+        )
         st.markdown(
-            field("모델", mono(info["model_id"]))
+            field("모델", model_html)
             + field("구조 · 학습 데이터", f"{info['arch']} · {info['dataset']} ({info['license']})")
             + field("입력 크기", mono(f"{info['input_size']} × {info['input_size']} RGB")),
             unsafe_allow_html=True,
@@ -119,16 +123,14 @@ def main():
             m1.markdown(field("AI 병변 면적", mono(f"{result.get('area_ratio', 0.0):.1%}")), unsafe_allow_html=True)
             m2.markdown(field("평균 신뢰도", mono(f"{result.get('mean_confidence', 0.0):.3f}")), unsafe_allow_html=True)
             m3.markdown(field("추론 시간", mono(f"{result.get('inference_ms', 0.0):.0f} ms")), unsafe_allow_html=True)
-            a3_text = (
-                "전통 A3 실패"
-                if result.get("a3_failed")
-                else f"Dice {result.get('dice_vs_a3', 0.0):.3f} · IoU {result.get('iou_vs_a3', 0.0):.3f}"
-            )
-            m4.markdown(field("전통 A3(Otsu) 대비", mono(a3_text)), unsafe_allow_html=True)
+            a3_text = "A3 실패" if result.get("a3_failed") else f"{result.get('dice_vs_a3', 0.0):.3f}"
+            m4.markdown(field("A3 대비 Dice", mono(a3_text)), unsafe_allow_html=True)
 
             a3_overlay = st.session_state.get(a3_key)
             if a3_overlay is not None:
                 with st.expander("전통 A3(Otsu) vs AI 분할 나란히 비교"):
+                    if not result.get("a3_failed"):
+                        st.caption(f"마스크 일치도 · Dice {result.get('dice_vs_a3', 0.0):.3f} · IoU {result.get('iou_vs_a3', 0.0):.3f}")
                     b1, b2 = st.columns(2, gap="small")
                     b1.caption(f"전통 A3 Otsu · 면적 {result.get('a3_area_ratio', 0.0):.1%}"
                                + (" (실패 판정)" if result.get("a3_failed") else ""))
