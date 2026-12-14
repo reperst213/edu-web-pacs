@@ -218,6 +218,18 @@ P6 유사 병변 검색은 미리 만든 검색 대상 썸네일과 특징 파�
      ```
 - `core/algorithms`의 `ALGO_VERSION`이나 `core/features.py`의 `FEATURE_VERSION`이 바뀌면 `features`를 다시 만들어 올립니다. 버전이 다르면 P6가 "검색 대상 특징 행렬이 다른 버전으로 만들어졌습니다"를 보여 주고 검색하지 않습니다. 파일이 없으면 "검색 대상 특징 행렬이 아직 없습니다"가 나옵니다.
 
+## AI 병변 분할 모델 준비 (사전학습 ONNX)
+
+P9 AI 병변 분할은 기본 영상처리(A1~A3)와 별도로 사전학습 딥러닝 모델(`islemhu/unet-resnet50-isic2017`, MIT License, U-Net · ResNet50, ISIC 2017 학습)을 OpenCV DNN(`cv2.dnn.readNetFromONNX`)으로 추론합니다. 추가 파이썬 패키지(PyTorch 등)가 필요 없고, 모델 파일(약 124MB)만 `DATA_DIR/models/`에 두면 동작합니다.
+
+```bash
+uv run python scripts/download_ai_model.py   # DATA_DIR/models/unet_resnet50_isic2017.onnx 내려받기
+```
+
+- 모델 파일은 용량 때문에 Git에 커밋하지 않습니다(`data*/`는 `.gitignore`에 포함).
+- 파일이 없으면 P9 화면에서 안내 문구와 함께 실행 버튼이 비활성화됩니다.
+- 출력 결과는 교육용 참고 분할 마스크이며 실제 진단이나 임상 판정 근거가 아닙니다.
+
 ## JCloud 배포 (팀원 1)
 
 | 항목 | 값 |

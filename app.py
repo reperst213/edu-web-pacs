@@ -68,6 +68,7 @@ case_search = st.Page("pages/p2_case_search.py", title="케이스 검색", icon=
 case_register = st.Page("pages/p3_case_register.py", title="케이스 등록", icon=":material/add:")
 case_detail = st.Page("pages/p4_case_detail.py", title="케이스 개요")
 viewer = st.Page("pages/p5_viewer.py", title="뷰어 · 처리")
+ai_seg = st.Page("pages/p9_ai_segmentation.py", title="AI 병변 분할")
 similar = st.Page("pages/p6_similar_search.py", title="유사 병변 검색")
 report = st.Page("pages/p7_report.py", title="리포트")
 admin = st.Page("pages/p8_admin.py", title="관리", icon=":material/bar_chart:")
@@ -81,7 +82,7 @@ else:
         menu.append(case_register)
     if actor.role == "admin":
         menu.append(admin)
-    case_pages = [case_detail, viewer, report]
+    case_pages = [case_detail, viewer, ai_seg, report]
     if actor.role in ("reviewer", "admin"):
         case_pages.append(similar)
     nav = st.navigation(menu + case_pages, position="hidden")

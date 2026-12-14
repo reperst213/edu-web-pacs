@@ -23,7 +23,8 @@ P5 = "pages/p5_viewer.py"
 P6 = "pages/p6_similar_search.py"
 P7 = "pages/p7_report.py"
 P8 = "pages/p8_admin.py"
-CASE_TABS = [("개요", P4), ("뷰어 · 처리", P5), ("유사 병변", P6), ("리포트", P7)]
+P9 = "pages/p9_ai_segmentation.py"
+CASE_TABS = [("개요", P4), ("뷰어 · 처리", P5), ("AI 분할", P9), ("유사 병변", P6), ("리포트", P7)]
 ORIGIN_LABELS = {P1: "작업 목록으로", P2: "케이스 검색으로", P3: "케이스 등록으로"}
 
 CURRENT = "auth.case.current"   # 지금 열린 케이스 ID
