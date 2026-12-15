@@ -2,6 +2,7 @@
 
 - 저장소: https://github.com/reperst213/edu-web-pacs
 - 서비스: http://s.jedutools.io:50076
+- 시연 영상: https://drive.google.com/file/d/1uYwnveyykMznognstcTgqmhpd0dEaYYL/view?usp=sharing (3분 30초)
 
 피부경(dermoscopy) 컬러 DICOM을 등록·조회·처리·검토하는 **교육용 웹 PACS**입니다.
 특화 기능은 "ROI 특징 기반 유사 병변 검색 + 근거 비교 카드"입니다.
@@ -15,24 +16,16 @@
 | --- | --- | --- | --- |
 | 팀원 1 | 조은보 (팀장) | 플랫폼 · 권한 · 배포 | [reperst213](https://github.com/reperst213) |
 | 팀원 2 | 장수희 | 데이터 · 케이스 · 기록 | [couldbe3](https://github.com/couldbe3) |
-| 팀원 3 | 조서린 | 뷰어 · 영상처리 | [seorin-cho](https://github.com/seorin-cho) | 
-| 팀원 4 | 장민성 | 검토 흐름 · 특화 기능 | |
+| 팀원 3 | 조서린 | 뷰어 · 영상처리 | [seorin-cho](https://github.com/seorin-cho) |
+| 팀원 4 | 장민성 | 검토 흐름 · 특화 기능 | [123ontr123-wq](https://github.com/123ontr123-wq) |
 
-자기 행의 GitHub 칸은 각자 PR로 채웁니다 (아래 "처음 할 일" 6번).
+## 처음 실행하기
 
-## 처음 할 일
-
-1. 저장소를 clone하고 커밋 작성자를 본인 GitHub 계정과 맞춥니다.
+1. 저장소를 clone합니다.
    ```bash
-   # HTTPS (처음이면 이쪽이 쉽다. push할 때 GitHub 로그인 창이 뜬다)
    git clone https://github.com/reperst213/edu-web-pacs.git
-   # SSH 키를 GitHub에 등록해 둔 사람은
-   # git clone git@github.com:reperst213/edu-web-pacs.git
    cd edu-web-pacs
-   git config user.name "GitHub 사용자 이름"
-   git config user.email "GitHub에 등록한 이메일"
    ```
-   팀장이 보낸 Collaborator 초대를 먼저 수락해야 push할 수 있습니다.
 2. uv를 설치합니다 (macOS: `brew install uv` 또는 `curl -LsSf https://astral.sh/uv/install.sh | sh`, Windows: `winget install --id=astral-sh.uv -e`).
 3. 의존성을 설치합니다. Python 3.12가 없으면 uv가 내려받습니다.
    ```bash
@@ -49,7 +42,6 @@
    uv run pytest -q
    ```
    사이드바에서 역할(등록 담당자·검토자·관리자)을 바꾸면 메뉴가 달라집니다.
-6. Git 흐름 연습: Issue를 만들고 → `docs/<번호>-team-table` 브랜치에서 위 팀원 표의 자기 GitHub 칸을 채워 → PR → 리뷰 → 병합까지 한 번 해봅니다.
 
 ## 실행·테스트
 
@@ -101,9 +93,9 @@ chmod 600 ~/.config/edu-web-pacs/sa-이름.json
 
 ```text
 app.py            진입점 · 역할별 메뉴 (팀원 1)
-pages/            화면 P0~P8 (파일 맨 위에 담당자 표시)
+pages/            화면 P0~P9 (파일 맨 위에 담당자 표시)
 ui/               공통 화면 부품 (팀원 1)
-services/         서비스 계층 · 권한 검사 · 상태 전이 (함수 시그니처는 계획서 18장)
+services/         서비스 계층 · 권한 검사 · 상태 전이 (공통 타입은 services/types.py)
 repositories/     저장소 인터페이스 · Firestore/메모리 구현 (팀원 2)
 core/             순수 함수: 영상 입출력, 알고리즘, ROI, 특징 (Firebase·Streamlit 없음)
 storage/          파일 저장 규칙 (팀원 2)
@@ -115,15 +107,12 @@ data_manifest/    선별 데이터 목록 CSV (데이터 자체는 팀 드라이
 docs/             AI 사용 기록, 보고서용 그림
 ```
 
-아직 구현되지 않은 함수는 `NotImplementedError("팀원 N · 기한")`을 던집니다. 이름과 인자는 바꾸지 말고 내용을 채웁니다. 바꿔야 하면 Issue로 제안합니다.
-
 ## 협업 규칙 (요약)
 
 - 모든 변경은 Issue → 브랜치(`feat/<번호>-<설명>`) → PR → 리뷰 짝 승인 → 병합.
 - PR에는 테스트 결과와 AI 사용 내용을 적습니다 (템플릿 있음). `docs/ai_usage/PR-번호.md` 파일을 만듭니다 (견본 `docs/ai_usage/README.md`).
 - 남의 담당 파일은 직접 고치지 않고 Issue를 남깁니다.
 - `st.session_state` 키 접두어: `auth.`(1), `case.`(2), `viewer.`(3), `review.`·`search.`(4).
-- 자세한 내용은 노션 「계획서」 14·17·18·20장.
 
 ## Firebase 설정 (팀원 1)
 
@@ -306,7 +295,7 @@ curl -sf http://localhost:8080/_stcore/health && echo OK   # 서버 안에서 �
 
 ```bash
 cd /srv/dermapacs/app
-git fetch --tags && git checkout v0.1     # 배포는 태그된 커밋으로 (v0.1 = M1, 첫 배포 12/2는 main)
+git fetch --tags && git checkout <배포할 태그 또는 커밋>   # 아래 배포 기록 참고
 uv sync && uv run pytest -q               # 테스트가 통과할 때만 재시작
 sudo systemctl restart dermapacs
 ```
@@ -318,6 +307,8 @@ sudo systemctl restart dermapacs
 | `v0.1` | 2cf3e26 | M1 (12/5) |
 | `v0.2` | 1e85701 | M2 (12/10, #103까지) |
 | `v0.3` | 9848a97 | 12/12, #113 시연 데이터 완료 5건까지 |
+| `v1.0` | 5592fb7 | 12/13, #114 PACS형 화면까지 |
+| (main) | cb12b0d | 12/14, #119 AI 병변 분할(P9). 12/15 ONNX 모델 배치 후 재시작, 제출 시점 서버 |
 
 ### 상태·로그
 
@@ -345,6 +336,12 @@ uv run python scripts/backup.py --restore ~/dermapacs-backups/backup-YYYYMMDD-HH
 - **새로고침하면 로그인이 풀립니다.** 로그인 상태를 브라우저 탭의 Streamlit 세션(`st.session_state["auth.session"]`)에만 두고 쿠키에 저장하지 않기 때문입니다. 새로고침하면 P0에서 다시 로그인합니다.
 - **HTTP로만 서비스합니다 (HTTPS 아님).** 로그인 비밀번호를 포함한 내용이 암호화되지 않고 오갑니다. 테스트 계정만 쓰고, 다른 곳에서 쓰는 비밀번호는 쓰지 않습니다.
 
+- **케이스 표 첫 클릭이 반응하지 않을 수 있습니다 (#117).** 페이지를 연 직후 작업 목록·케이스 검색 표의 칸을 처음 누르면 케이스가 열리지 않고, 왼쪽 체크박스를 누르거나 한 번 더 누르면 열립니다.
+- **ROI가 조정돼도 이유를 따로 안내하지 않습니다.** 너비 0이나 영상 경계 밖 ROI는 화면에서 범위가 제한되지만, 조정된 사유 문구는 나오지 않습니다.
+- **동시 변경 시 안내 문구가 덜 정확합니다.** 두 화면에서 같은 케이스 상태를 거의 동시에 바꾸면 한 번만 반영되지만, 나중 요청에는 "다른 사용자가 먼저 변경했습니다" 대신 전이 불가 문구가 나옵니다.
+- **접수 정보 수정 화면은 없습니다.** `case.update_intake` 권한 규칙만 있고, 접수 상태 케이스의 검사 구분·부위를 고치는 입력 화면은 만들지 않았습니다.
+- **AI 첫 추론은 모델 적재 때문에 더 오래 걸립니다.** 124MB ONNX 모델을 처음 실행할 때 메모리에 올립니다.
+- **서버가 저장 도중 꺼지면 원본 파일만 남을 수 있습니다.** `scripts/reconcile.py`가 찾아 보고하지만 자동으로 지우지 않습니다.
 - **ROI 수치는 처리용 사본(긴 변 1,024px) 좌표 기준입니다.** 뷰어·유사 병변 검색은 원본이 아니라 처리용 사본(`core/image_io.py`의 `PREVIEW_LONG_SIDE = 1024`)에서 ROI를 고르고 계산하므로, 원본 크기가 1,024px보다 큰 사진의 x·y·너비·높이는 원본 픽셀 값과 다릅니다.
 
 ## 데이터 출처와 이용 조건
@@ -353,3 +350,5 @@ uv run python scripts/backup.py --restore ~/dermapacs-backups/backup-YYYYMMDD-HH
   Rotemberg V. et al., *Scientific Data* 8, 34 (2021).
 - 비상업 교육 목적으로만 사용합니다. 선별한 부분집합은 팀 드라이브로만 공유하고 GitHub에는 올리지 않습니다.
 - 화면에는 모의 케이스 ID(MC-0001…)만 표시합니다.
+- A3 정량 평가(`experiments/`)에는 ISIC 2018 Task 1 영상·정답 마스크 50쌍을 썼습니다 (https://challenge.isic-archive.com/data/ , CC-0 표기). Git에는 올리지 않습니다.
+- P9 AI 분할 모델: `islemhu/unet-resnet50-isic2017` (https://huggingface.co/islemhu/unet-resnet50-isic2017 , MIT License).
